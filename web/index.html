@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ChuvaAí — vai chover aí?</title>
+<meta name="description" content="Radar de chuva ao vivo, previsão hora a hora, avisos do INMET e o veredito direto: levar guarda-chuva ou não.">
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="topo">
+  <img class="logo" src="icons/icon-192.png" alt="">
+  <div class="topo-txt">
+    <h1>ChuvaAí</h1>
+    <p id="cidadeAtual">Maringá, PR</p>
+  </div>
+  <button id="btnAtualizar" class="btn-icone" aria-label="Atualizar previsão">↻</button>
+</header>
+
+<main>
+  <div id="avisoOffline" class="aviso-offline" hidden></div>
+
+  <section id="veredito" class="cartao veredito carregando">
+    <p class="rotulo">Vai chover aí?</p>
+    <h2 id="vereditoTitulo">Olhando o céu…</h2>
+    <p id="vereditoDetalhe" class="veredito-detalhe"></p>
+    <div id="vereditoCapa" class="capa" hidden></div>
+  </section>
+
+  <section id="avisosInmet" hidden>
+    <h3 class="secao-titulo">⚠️ Avisos do INMET</h3>
+    <div id="listaInmet"></div>
+  </section>
+
+  <section class="cartao">
+    <h3 class="secao-titulo">Agora</h3>
+    <div class="agora">
+      <div class="temp-grande"><span id="animAgora" class="anim-tempo anim-sol">☀️</span><span id="tempAgora">--°</span><small id="condicaoAgora"></small></div>
+      <div class="agora-grade">
+        <div><span>Sensação</span><strong id="sensacao">--°</strong></div>
+        <div><span>Umidade</span><strong id="umidade">--%</strong></div>
+        <div><span>Vento</span><strong id="vento">-- km/h</strong></div>
+        <div><span>Rajadas</span><strong id="rajadas">-- km/h</strong></div>
+        <div><span>Chuva agora</span><strong id="chuvaAgora">-- mm</strong></div>
+        <div><span>Atualizado</span><strong id="horaAtualizacao">--:--</strong></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="cartao">
+    <h3 class="secao-titulo">Próximas 2 horas <small>de 15 em 15 min</small></h3>
+    <div id="nowcast" class="nowcast"></div>
+    <p class="legenda">Barra = quantidade de chuva no bloco. % = chance de chover.</p>
+  </section>
+
+  <section class="cartao radar-cartao">
+    <h3 class="secao-titulo">📡 Radar de chuva ao vivo</h3>
+    <div class="radar-wrap">
+      <canvas id="radar" width="720" height="520"></canvas>
+      <div class="radar-controles">
+        <button id="radarPlay" aria-label="Pausar animação do radar">⏸</button>
+        <button id="radarZoomMais" aria-label="Aproximar radar">＋</button>
+        <button id="radarZoomMenos" aria-label="Afastar radar">－</button>
+      </div>
+      <div id="radarHora" class="radar-hora">carregando radar…</div>
+    </div>
+    <p class="legenda">Verde/amarelo/vermelho = chuva fraca/forte/muito forte. O ponto amarelo é você. Radar: RainViewer · Mapa: OpenStreetMap.</p>
+  </section>
+
+  <section class="cartao">
+    <h3 class="secao-titulo">Próximas 24 horas</h3>
+    <div id="horas" class="horas"></div>
+  </section>
+
+  <section class="cartao">
+    <h3 class="secao-titulo">Próximos 7 dias</h3>
+    <div id="dias" class="dias"></div>
+  </section>
+
+  <section class="cartao">
+    <h3 class="secao-titulo">🔔 Alerta de chuva chegando</h3>
+    <p class="texto-curto">O celular avisa cerca de 10 a 15 minutos antes de a chuva começar onde você está.</p>
+    <button id="btnAlerta" class="btn-grande">Ligar o alerta</button>
+    <label class="linha-toggle">
+      <span>Som e vibração no alerta</span>
+      <input type="checkbox" id="toggleSom" checked>
+    </label>
+    <p id="alertaStatus" class="legenda"></p>
+    <button id="btnBateria" class="btn-secundario" hidden>🔋 Liberar bateria sem restrições</button>
+  </section>
+
+  <section class="cartao">
+    <h3 class="secao-titulo">📍 Cidade</h3>
+    <button id="btnGps" class="btn-grande btn-gps">Usar minha localização</button>
+    <div class="busca">
+      <input id="inputCidade" type="search" placeholder="Buscar outra cidade…" autocomplete="off">
+      <button id="btnBuscar">Buscar</button>
+    </div>
+    <div id="resultadosCidade"></div>
+  </section>
+
+  <section class="cartao">
+    <h3 class="secao-titulo">📌 Widget na tela inicial</h3>
+    <p class="texto-curto" id="widgetTexto">Quer a temperatura e o veredito de chuva direto na tela inicial do celular, sem abrir o aplicativo?</p>
+    <button id="btnWidget" class="btn-grande">Adicionar o widget</button>
+    <p class="legenda" id="widgetPassos">Se o botão não abrir nada: segure o dedo num espaço vazio da tela inicial → <strong>Widgets</strong> → <strong>ChuvaAí</strong> → segure e arraste para a tela.</p>
+    <label class="linha-toggle">
+      <span>Fundo do widget transparente</span>
+      <input type="checkbox" id="toggleWidgetFundo" checked>
+    </label>
+  </section>
+
+  <section id="baixarApk" class="cartao" hidden>
+    <h3 class="secao-titulo">📱 Aplicativo Android</h3>
+    <p class="texto-curto">Com o aplicativo instalado, o alerta de chuva funciona com a tela bloqueada e ele se atualiza sozinho.</p>
+    <a class="btn-grande btn-download" href="ChuvaAi.apk" download>Baixar o ChuvaAí</a>
+  </section>
+
+  <footer>
+    <p>Fontes grátis: Open-Meteo (previsão), RainViewer (radar) e INMET (avisos oficiais). Previsão é estimativa — o céu pode mudar rápido, principalmente pancada de verão.</p>
+    <p id="versaoRodape">ChuvaAí 1.1</p>
+    <button id="btnTutorial" class="link-botao">Ver o tutorial de novo</button>
+  </footer>
+</main>
+
+<div id="tutorial" class="tutorial" hidden>
+  <div class="tutorial-cartao">
+    <img src="icons/icon-192.png" alt="" class="tutorial-logo">
+    <h2 id="tutorialTitulo"></h2>
+    <p id="tutorialTexto"></p>
+    <div class="tutorial-pontos" id="tutorialPontos"></div>
+    <button id="tutorialProximo" class="btn-grande">Próximo</button>
+    <button id="tutorialPular" class="link-botao">Pular</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
