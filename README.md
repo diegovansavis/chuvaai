@@ -18,26 +18,29 @@ Para qualquer pessoa que precisa saber se vai chover de verdade: quem trabalha n
 - **Previsão hora a hora (24h) e de 7 dias** — temperatura, chance de chuva e milímetros.
 - **Avisos oficiais do INMET** — tempestade, chuvas intensas e outros avisos com severidade e validade, filtrados para o lugar onde você está.
 - **Alerta de chuva chegando** — no aplicativo Android, o celular avisa cerca de 10 a 15 minutos antes de a chuva começar onde você está, com som e vibração que dá para desligar.
-- **Widget animado na tela inicial** — temperatura grande, condição, rua/bairro onde você está e o veredito de chuva, sem precisar abrir o aplicativo. O desenho muda sozinho conforme o clima: sol se mexendo, pingos caindo na chuva e raio piscando na tempestade. Fundo transparente com borda laranja (dá para trocar pelo fundo escuro no aplicativo).
+- **Aviso de sol forte** — pelo índice UV: quando o sol está forte de verdade, o aplicativo avisa direto ("passa protetor e procura sombra"), com o horário de pico. Em dia nublado ou chuvoso, nenhum alarme à toa.
+- **Widget animado na tela inicial** — temperatura grande, condição, rua/bairro onde você está, veredito de chuva e **relógio com segundos contando**, sem precisar abrir o aplicativo. O desenho muda sozinho conforme o clima e se mexe rápido, tipo desenho animado: sol girando, pingos caindo na chuva, raio piscando na tempestade e lua com estrelas à noite. Fundo transparente com borda laranja (dá para trocar pelo fundo escuro no aplicativo). Quando o UV está alto, aparece discreto no widget: "☀️ UV 8 — protetor!".
 - **Localização exata** — GPS com rua, número aproximado e bairro corretos, ou busca por qualquer cidade.
-- **Atualização automática** — o aplicativo confere versão nova em segundo plano e mostra uma notificação fixa até você tocar em **Atualizar**, sem precisar abrir o aplicativo para descobrir.
+- **Tutorial guiado por marca** — na primeira entrada, um passo por vez com botão grande abrindo direto a tela certa do seu celular: notificações, alerta, bateria sem restrições, desativar os avisos de tempo do Google (pra ficar só o ChuvaAí avisando) e adicionar o widget (opcional). Funciona em Samsung, Motorola, Xiaomi/POCO/Redmi e Android puro, com os nomes exatos dos botões de cada marca — e o aplicativo reconhece sozinho o que já foi ligado, marcando verdinho e avançando.
+- **Atualização automática que não some** — o aplicativo confere versão nova em segundo plano a cada 15 minutos e mostra a notificação de atualização até você tocar em **Atualizar**: se dispensar deslizando, ela volta em até 1 minuto. Ninguém fica com o aplicativo desatualizado sem saber.
+- **Interface moderna** — fundo escuro elegante, cartões bem arredondados e botão principal azul grande, fácil de ler e de tocar.
+- **Mandar pra família** — botão de compartilhar no WhatsApp com a mensagem e o link de download já prontos.
+- **Log de erros** — discreto no rodapé, guardado só no aparelho e sem dados pessoais, com botões de copiar e compartilhar pra correção quando algo der errado.
 
-**Versão atual: 1.5** (25/12/2026) — widget animado conforme o clima. Histórico completo em [`web/CHANGELOG.md`](web/CHANGELOG.md).
+**Versão atual: 1.18** (25/12/2026) — aviso de sol forte pelo índice UV, no pacote final da versão considerada 100% funcional. Histórico completo em [`web/CHANGELOG.md`](web/CHANGELOG.md).
 
 ## Como instalar o aplicativo Android
 
 1. Toque no link de download acima e baixe o `ChuvaAi.apk`.
 2. Abra o arquivo baixado e toque em **Instalar**. Como ele vem de fora da Play Store, o Android pode pedir para permitir a instalação por aquela fonte — é uma vez só.
 3. Se o Play Protect bloquear, abra **Play Store → foto de perfil → Play Protect → engrenagem**, desligue "Verificar apps com o Play Protect" só durante a instalação, instale e ligue de novo depois.
-4. Ao abrir, permita **notificações** e **localização** para o alerta e o bairro exato funcionarem.
-5. Para o alerta não atrasar, deixe a **bateria do ChuvaAí sem restrições** (o aplicativo mostra o caminho com um toque).
-6. Para o widget: segure o dedo na tela inicial → **Widgets** → **ChuvaAí** → arraste para a tela.
+4. Ao abrir, siga o **tutorial guiado**: ele leva você, um passo por vez, a permitir **notificações** e **localização**, ligar o alerta, deixar a **bateria sem restrições**, desativar os avisos de tempo do Google e adicionar o **widget** (opcional) — com o caminho certo da marca do seu celular.
 
 Não quer instalar? O site funciona no navegador, com a mesma previsão e radar. Só o alerta com a tela bloqueada e o widget são exclusivos do aplicativo.
 
 ## Fontes de dados (tudo grátis, sem chave)
 
-- **Open-Meteo** — previsão atual, próximos 15 minutos, hora a hora e 7 dias.
+- **Open-Meteo** — previsão atual, próximos 15 minutos, hora a hora, 7 dias e índice UV.
 - **RainViewer** — imagens do radar de chuva.
 - **INMET** — avisos meteorológicos oficiais do Brasil.
 - **OpenStreetMap / Nominatim** — mapa do radar e rua/bairro da localização.
@@ -48,6 +51,10 @@ Não quer instalar? O site funciona no navegador, com a mesma previsão e radar.
 - O alerta em segundo plano depende do Android: com a bateria restrita, o sistema pode atrasar a vigia. Por isso o aplicativo pede bateria sem restrições.
 - A localização exata fica só no seu aparelho — nenhum endereço é gravado em servidor.
 - Se uma fonte cair, o aplicativo mostra a última previsão baixada com o horário, em vez de inventar dado.
+
+## Segurança
+
+O APK da versão 1.18 tem SHA-256 `a00783f694ccff2cf1254e1a7891e01d72123b31dc6af88df0cde8806c3d679a`. A análise dele no VirusTotal fica em https://www.virustotal.com/gui/file/a00783f694ccff2cf1254e1a7891e01d72123b31dc6af88df0cde8806c3d679a — o resultado vale para essa versão do arquivo.
 
 ## Créditos
 

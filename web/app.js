@@ -4,6 +4,78 @@
 const $ = id => document.getElementById(id);
 const NATIVE = !!(window.ChuvaNative && window.ChuvaNative.isNative && window.ChuvaNative.isNative());
 const PADRAO = { nome: 'Maringá, PR', lat: -23.42528, lon: -51.93861 };
+
+/* ---------- Log de erros (rodapé, só neste aparelho) ----------
+   Registra erro de script, rede e botão/intent que falha, com
+   data/hora e versão. Sem dados pessoais nem localização exata:
+   coordenadas e parâmetros de URL são apagados antes de guardar.
+   Limite com rotação: guarda os 100 mais recentes. */
+const LOG_CHAVE = 'chuvaai-log-erros';
+const LOG_MAX = 100;
+function versaoApp() {
+  try { if (NATIVE && window.ChuvaNative.versionName) return window.ChuvaNative.versionName(); } catch (e) {}
+  return '1.18-web';
+}
+function limparDadoSensivel(txt) {
+  return String(txt == null ? '' : txt)
+    .replace(/([?&](lat|lon|latitude|longitude)=)[^&\s]+/gi, '$1…')
+    .replace(/-?\d{1,3}\.\d{4,}/g, '…') /* coordenada exata */
+    .slice(0, 300);
+}
+function lerLog() {
+  try { const v = JSON.parse(localStorage.getItem(LOG_CHAVE)); return Array.isArray(v) ? v : []; }
+  catch (e) { return []; }
+}
+function registrarErro(tipo, mensagem) {
+  try {
+    const msg = limparDadoSensivel(mensagem);
+    if (!msg) return;
+    const log = lerLog();
+    const ultimo = log[log.length - 1];
+    if (ultimo && ultimo.tipo === tipo && ultimo.msg === msg) {
+      ultimo.vezes = (ultimo.vezes || 1) + 1; /* repetido conta, não empilha */
+    } else {
+      log.push({ quando: new Date().toISOString(), versao: versaoApp(), tipo, msg });
+    }
+    while (log.length > LOG_MAX) log.shift();
+    localStorage.setItem(LOG_CHAVE, JSON.stringify(log));
+  } catch (e) {}
+}
+window.addEventListener('error', e => {
+  registrarErro('script', (e.message || 'erro') + (e.filename ? ' @ ' + String(e.filename).split('/').pop() + ':' + e.lineno : ''));
+});
+window.addEventListener('unhandledrejection', e => {
+  registrarErro('promessa', e.reason && e.reason.message ? e.reason.message : String(e.reason));
+});
+/* Rede: falha de fetch entra no log (só host+caminho, sem parâmetros). */
+if (window.fetch) {
+  const fetchOriginal = window.fetch.bind(window);
+  window.fetch = function (entrada, opcoes) {
+    return fetchOriginal(entrada, opcoes).then(r => {
+      if (!r.ok) {
+        try { const u = new URL(typeof entrada === 'string' ? entrada : entrada.url, location.href);
+          registrarErro('rede', r.status + ' ' + u.host + u.pathname); } catch (e) {}
+      }
+      return r;
+    }).catch(err => {
+      try { const u = new URL(typeof entrada === 'string' ? entrada : entrada.url, location.href);
+        registrarErro('rede', 'sem resposta de ' + u.host + u.pathname); } catch (e) {}
+      throw err;
+    });
+  };
+}
+function textoLog() {
+  const log = lerLog();
+  if (!log.length) return 'ChuvaAí ' + versaoApp() + ' — nenhum erro registrado. 🎉';
+  return 'Log de erros do ChuvaAí ' + versaoApp() + '\n' + log.map(e =>
+    e.quando.replace('T', ' ').slice(0, 19) + ' [' + e.versao + '] ' + e.tipo + ': ' + e.msg
+    + (e.vezes > 1 ? ' (x' + e.vezes + ')' : '')).join('\n');
+}
+async function copiarTexto(texto) {
+  try { if (NATIVE && window.ChuvaNative.copyText && window.ChuvaNative.copyText(texto)) return true; } catch (e) {}
+  try { await navigator.clipboard.writeText(texto); return true; } catch (e) { return false; }
+}
+
 let lugar = carregar('chuvaai-lugar', PADRAO);
 let dados = null;
 let radar = { frames: [], idx: 0, zoom: 7, tocando: true, timer: null, host: 'https://tilecache.rainviewer.com' };
@@ -98,6 +170,33 @@ function analisar(d) {
   return { titulo, detalhe, capa, capaClasse, blocos: blocos.slice(0, 8) };
 }
 
+/* ---------- Aviso de sol forte (índice UV) ---------- */
+function analisarSol(d) {
+  const c = d.current;
+  if (!c || c.is_day === 0) return null;
+  if ((c.precipitation || 0) > 0 || ehChuva(c.weather_code) || c.weather_code === 3) return null;
+  const h = d.hourly;
+  if (!h || !h.uv_index) return null;
+  const agora = new Date(c.time);
+  const hoje = c.time.slice(0, 10);
+  let pico = null, atual = null;
+  for (let i = 0; i < h.time.length; i++) {
+    if (!h.time[i].startsWith(hoje)) continue;
+    const uv = h.uv_index[i];
+    if (uv == null) continue;
+    const t = new Date(h.time[i]);
+    if (t <= agora) atual = { uv, hora: h.time[i] };
+    if (t >= new Date(agora.getTime() - 3600000) && (!pico || uv > pico.uv)) pico = { uv, hora: h.time[i] };
+  }
+  if (!pico || pico.uv < 6) return null;
+  const nivel = pico.uv >= 11 ? 'extremo' : pico.uv >= 8 ? 'muito alto' : 'alto';
+  const jaPassou = new Date(pico.hora) < new Date(agora.getTime() - 3600000);
+  const quando = jaPassou || (atual && atual.uv >= 6)
+    ? 'agora' : 'por volta das ' + horaDe(pico.hora);
+  return '☀️ Sol forte hoje: índice UV ' + nivel + ' (' + fmt(pico.uv) + ') ' + quando +
+    '. Passa protetor e procura sombra.';
+}
+
 /* ---------- Render ---------- */
 function renderizar(d, deCache) {
   dados = d;
@@ -107,6 +206,9 @@ function renderizar(d, deCache) {
   $('vereditoDetalhe').textContent = v.detalhe;
   const capaEl = $('vereditoCapa');
   capaEl.hidden = false; capaEl.textContent = v.capa; capaEl.className = 'capa ' + v.capaClasse;
+  const sol = analisarSol(d);
+  const solEl = $('avisoSol');
+  if (solEl) { solEl.hidden = !sol; solEl.textContent = sol || ''; }
   const c = d.current;
   $('tempAgora').textContent = fmt(c.temperature_2m) + '°';
   $('condicaoAgora').textContent = iconeCodigo(c.weather_code) + ' ' + textoCodigo(c.weather_code);
@@ -157,8 +259,8 @@ function renderizar(d, deCache) {
   const off = $('avisoOffline');
   if (deCache) {
     off.hidden = false;
-    off.textContent = '⚠️ Sem internet agora — mostrando a última previsão baixada (' +
-      horaDe(c.time) + '). Atualiza sozinho quando a rede voltar.';
+    $('avisoOfflineTexto').textContent = '⚠️ Sem internet agora — mostrando a última previsão baixada (' +
+      horaDe(c.time) + ').';
   } else off.hidden = true;
 }
 
@@ -167,8 +269,8 @@ async function buscarPrevisao() {
   const url = 'https://api.open-meteo.com/v1/forecast?latitude=' + lugar.lat + '&longitude=' + lugar.lon +
     '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,is_day,wind_speed_10m,wind_gusts_10m' +
     '&minutely_15=precipitation,precipitation_probability,weather_code' +
-    '&hourly=temperature_2m,precipitation_probability,precipitation,weather_code' +
-    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max' +
+    '&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,uv_index' +
+    '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,uv_index_max' +
     '&timezone=auto&forecast_days=7';
   try {
     const r = await fetch(url);
@@ -181,7 +283,9 @@ async function buscarPrevisao() {
     if (cache && cache.dados) { lugar = cache.lugar || lugar; renderizar(cache.dados, true); }
     else {
       $('vereditoTitulo').textContent = '⚠️ Não consegui buscar a previsão';
-      $('vereditoDetalhe').textContent = 'Confere sua internet e toca no botão de atualizar. Não vou inventar dado de clima.';
+      $('vereditoDetalhe').textContent = 'Confere sua internet e toca em Tentar de novo. Não vou inventar dado de clima.';
+      $('avisoOffline').hidden = false;
+      $('avisoOfflineTexto').textContent = '⚠️ Sem previsão por enquanto.';
     }
   } finally { btn.classList.remove('girando'); }
 }
@@ -400,32 +504,191 @@ $('toggleSom').addEventListener('change', () => {
   localStorage.setItem('chuvaai-alerta-som', $('toggleSom').checked ? '1' : '0');
   if (NATIVE) window.ChuvaNative.setAlertSound($('toggleSom').checked);
 });
-$('btnBateria').addEventListener('click', () => { if (NATIVE) window.ChuvaNative.requestBattery(); });
+$('btnBateria').addEventListener('click', () => {
+  try {
+    if (NATIVE && window.ChuvaNative.requestBattery) { window.ChuvaNative.requestBattery(); return; }
+  } catch (e) {}
+  alert('Abra Configurações → Apps → ChuvaAí → Bateria e marque "Sem restrições".');
+});
 
-/* ---------- Tutorial ---------- */
+/* ---------- Tutorial guiado (pedido de Diego, 25/12/2026) ----------
+   Um passo por vez, botão grande abrindo direto a tela certa do
+   Android: notificações, alerta, bateria sem restrições, avisos do
+   Google e widget (opcional, com Pular claro — sem precisar rolar a
+   tela principal até embaixo pra achar o botão do widget).
+   Marca o que já está feito quando dá pra detectar e não repete
+   depois de concluído/pulado; fica acessível no rodapé. */
+/* Pacote por marca (pedido de Diego, 25/12/2026): os caminhos foram
+   pensados no POCO dele, mas Samsung, Motorola e outros têm telas e
+   nomes diferentes, e a versão do Android muda os lugares. Os
+   atalhos oficiais do Android abrem a tela certa em qualquer marca;
+   quando a marca esconde/desvia a tela, entra a dica com os nomes
+   exatos daquela marca. */
+function classificarMarca(info) {
+  const t = String(info || '').toLowerCase();
+  if (t.includes('samsung')) return 'samsung';
+  if (t.includes('motorola') || t.includes('moto')) return 'motorola';
+  if (t.includes('xiaomi') || t.includes('redmi') || t.includes('poco')) return 'xiaomi';
+  return 'generico';
+}
+let marcaCache = null;
+function marcaAparelho() {
+  if (marcaCache) return marcaCache;
+  let info = '';
+  try { if (NATIVE && window.ChuvaNative.deviceInfo) info = window.ChuvaNative.deviceInfo(); } catch (e) {}
+  marcaCache = classificarMarca(info);
+  return marcaCache;
+}
+const DICAS_MARCA = {
+  notificacoes: {
+    samsung: 'No Samsung, se as categorias não aparecerem: Configurações → Notificações → Configurações avançadas → ligue "Gerenciar categorias de notificação de cada app".',
+  },
+  bateria: {
+    samsung: 'No Samsung: se o diálogo não abrir, Configurações → Aplicativos → ChuvaAí → Bateria → "Sem restrições". Se o alerta atrasar, tire o ChuvaAí de "Aplicativos em suspensão" em Configurações → Assistência do aparelho e bateria → Bateria → Limites de uso em segundo plano.',
+    motorola: 'No Motorola: se precisar, Configurações → Apps → ChuvaAí → Bateria → "Sem restrições" (em alguns modelos, "Não otimizar").',
+    xiaomi: 'No Xiaomi/POCO/Redmi: marque "Nenhuma restrição". Se o alerta atrasar, ligue também "Início automático" em Configurações → Apps → ChuvaAí.',
+    generico: 'Se o diálogo não abrir: Configurações → Apps → ChuvaAí → Bateria → "Sem restrições".',
+  },
+  google: {
+    samsung: 'No Samsung, as categorias ficam em Configurações → Apps → Google → Notificações → "Categorias de notificação" (se não aparecer, ligue "Gerenciar categorias de notificação de cada app" em Configurações → Notificações → Configurações avançadas).',
+    xiaomi: 'No Xiaomi/POCO/Redmi, a tela se chama "Previsão do tempo": desligue "Mostrar notificações" nela.',
+    motorola: 'No Motorola, procure "Condições climáticas atuais" ou "Previsão do tempo" e desligue "Mostrar notificações".',
+    generico: 'Procure "Previsão do tempo" ou "Condições climáticas atuais" e desligue "Mostrar notificações".',
+  },
+  widget: {
+    samsung: 'No Samsung: segure o dedo num espaço vazio da tela inicial → Widgets → ChuvaAí → Adicionar.',
+    motorola: 'No Motorola: segure o dedo num espaço vazio da tela inicial → Widgets → ChuvaAí → segure e arraste para a tela.',
+    xiaomi: 'No Xiaomi/POCO/Redmi: segure o dedo num espaço vazio da tela inicial → Widgets → ChuvaAí → toque no widget para adicionar.',
+    generico: 'Segure o dedo num espaço vazio da tela inicial → Widgets → ChuvaAí → segure e arraste para a tela.',
+  },
+};
+function dicaMarca(chave) {
+  const porMarca = DICAS_MARCA[chave];
+  if (!porMarca) return '';
+  return porMarca[marcaAparelho()] || porMarca.generico || '';
+}
+function passoFeito(chave) {
+  if (!NATIVE) return false;
+  try {
+    if (chave === 'notificacoes') return !!(window.ChuvaNative.notificationsEnabled && window.ChuvaNative.notificationsEnabled());
+    if (chave === 'alerta') return alertaLigado();
+    if (chave === 'bateria') return !(window.ChuvaNative.batteryRestricted && window.ChuvaNative.batteryRestricted());
+    if (chave === 'google') return localStorage.getItem('chuvaai-google-tempo') === 'feito';
+    if (chave === 'widget') return !!(window.ChuvaNative.widgetAdded && window.ChuvaNative.widgetAdded());
+  } catch (e) {}
+  return false;
+}
 const PASSOS = [
-  ['🌦️ ChuvaAí', 'Olá! Sou seu vigia do céu. Te digo direto se vai chover na sua rota, que horas e quanto — sem textão.'],
-  ['☂️ Levar guarda-chuva ou não', 'A primeira tela já responde: chuva chegando, que horas começa e para, e se é para levar guarda-chuva, deixar na bolsa ou sair sem.'],
-  ['📡 Radar ao vivo', 'Veja a nuvem de chuva chegando na sua cidade no mapa, com animação dos últimos minutos. O ponto amarelo é você.'],
-  ['🔔 Alerta antes da chuva', 'Ligue o alerta e o celular avisa cerca de 10 a 15 minutos antes de chover onde você está. Deixe a bateria do app sem restrições para não atrasar.'],
-  ['📌 Widget na tela inicial', 'Temperatura, bairro e veredito de chuva direto na tela inicial, sem abrir o aplicativo. Toque em "Adicionar o widget" no cartão aqui do app, ou segure na tela inicial → Widgets → ChuvaAí → arraste.'],
+  { titulo: '🌦️ ChuvaAí', sempre: true,
+    texto: 'Olá! Sou seu vigia do céu: digo direto se vai chover, que horas e se é pra levar guarda-chuva. Rapidinho, vamos ligar o que precisa pra funcionar direito.',
+    acao: 'Vamos começar',
+    fazer: () => { if (passoTutorial < PASSOS.length - 1) { passoTutorial++; pintarPasso(); } } },
+  { chave: 'notificacoes', titulo: '🔔 Permitir notificações',
+    texto: 'É assim que o ChuvaAí avisa da chuva chegando e de versão nova do aplicativo.',
+    acao: 'Permitir notificações',
+    fazer: () => {
+      try {
+        if (NATIVE && window.ChuvaNative.requestNotifications) { window.ChuvaNative.requestNotifications(); return; }
+      } catch (e) {}
+      alert('Abra Configurações → Apps → ChuvaAí → Notificações e ligue as notificações.');
+    } },
+  { chave: 'alerta', titulo: '🌧️ Alerta antes da chuva',
+    texto: 'Ligue o alerta e o celular avisa cerca de 10 a 15 minutos antes de chover onde você está, mesmo com a tela bloqueada.',
+    acao: 'Ligar o alerta',
+    fazer: () => { if (!alertaLigado()) $('btnAlerta').click(); } },
+  { chave: 'bateria', titulo: '🔋 Bateria sem restrições',
+    texto: 'Sem isso o Android pode atrasar o alerta de chuva. Toque no botão e permita o uso sem restrições.',
+    acao: 'Liberar bateria sem restrições',
+    fazer: () => {
+      try {
+        if (NATIVE && window.ChuvaNative.requestBattery) { window.ChuvaNative.requestBattery(); return; }
+      } catch (e) {}
+      alert('Abra Configurações → Apps → ChuvaAí → Bateria e marque "Sem restrições".'
+        + (dicaMarca('bateria') ? '\n\n' + dicaMarca('bateria') : ''));
+    } },
+  { chave: 'google', titulo: '🔕 Só o ChuvaAí avisando',
+    texto: 'Para não receber aviso de tempo duplicado, desative os avisos do Google: na tela que abrir ("Previsão do tempo" ou "Condições climáticas atuais"), desligue "Mostrar notificações". Depois volte aqui e toque em "Já desativei".',
+    acao: 'Desativar avisos do Google',
+    fazer: () => $('btnGoogleTempo').click() },
+  { chave: 'widget', opcional: true, titulo: '📌 Widget na tela inicial',
+    texto: 'Opcional: relógio com segundos, temperatura, bairro e veredito de chuva direto na tela inicial, sem abrir o aplicativo. Se não quiser, é só pular.',
+    acao: 'Adicionar o widget',
+    fazer: () => $('btnWidget').click() },
 ];
 let passoTutorial = 0;
+let aguardandoPasso = null; /* passo cuja ação foi tocada; ao voltar, reconhece e avança sozinho */
 function mostrarTutorial() {
-  passoTutorial = 0; $('tutorial').hidden = false; pintarPasso();
+  passoTutorial = 0; aguardandoPasso = null; $('tutorial').hidden = false; pintarPasso();
+}
+/* Pedido de Diego (25/12/2026): clicou em "Nenhuma restrição" na tela
+   de bateria e voltou, o app reconhece, dá o verdinho ✅ e continua o
+   tutorial sozinho. Vale pros outros passos detectáveis também. O
+   Android não deixa fechar a tela de Configurações pelo app: o retorno
+   é o toque em voltar da pessoa; daí pra frente é automático. */
+function verificarRetornoTutorial() {
+  if ($('tutorial').hidden || aguardandoPasso === null) return;
+  if (aguardandoPasso !== passoTutorial) { aguardandoPasso = null; return; }
+  const passo = PASSOS[passoTutorial];
+  if (!passo.chave || !passoFeito(passo.chave)) { pintarPasso(); return; }
+  aguardandoPasso = null;
+  pintarPasso(); /* mostra o ✅ verdinho */
+  const passoConcluido = passoTutorial;
+  setTimeout(() => {
+    if ($('tutorial').hidden || passoTutorial !== passoConcluido) return;
+    if (passoTutorial < PASSOS.length - 1) { passoTutorial++; pintarPasso(); }
+    else fecharTutorial();
+  }, 1100);
 }
 function pintarPasso() {
-  $('tutorialTitulo').textContent = PASSOS[passoTutorial][0];
-  $('tutorialTexto').textContent = PASSOS[passoTutorial][1];
+  const passo = PASSOS[passoTutorial];
+  const feito = passo.chave ? passoFeito(passo.chave) : false;
+  $('tutorialTitulo').textContent = passo.titulo;
+  const dica = passo.chave ? dicaMarca(passo.chave) : '';
+  $('tutorialTexto').textContent = passo.texto + (dica ? ' ' + dica : '');
+  const estado = $('tutorialEstado');
+  estado.hidden = !feito;
+  estado.textContent = feito ? '✅ Feito! Ligado.' : '';
+  const btnAcao = $('tutorialAcao');
+  /* Botão amarelo nunca aparece vazio: ou tem texto da ação, ou some.
+     O passo de boas-vindas (sempre) mostra "Vamos começar" também no
+     navegador; os passos de permissão só no aplicativo. */
+  btnAcao.textContent = passo.acao || '';
+  btnAcao.hidden = !(passo.acao && (NATIVE || passo.sempre) && !feito);
+  /* Passo do Google: o Android não deixa ler se o canal de outro
+     aplicativo foi desligado, então a confirmação é da pessoa, com
+     botão grande ao voltar da tela do Google — sem fingir detecção
+     automática. */
+  const btnConfirmar = $('tutorialConfirmar');
+  btnConfirmar.hidden = !(passo.chave === 'google' && !feito
+    && aguardandoPasso === passoTutorial);
   $('tutorialPontos').innerHTML = PASSOS.map((_, i) =>
     '<i class="' + (i === passoTutorial ? 'ativo' : '') + '"></i>').join('');
-  $('tutorialProximo').textContent = passoTutorial === PASSOS.length - 1 ? 'Entendi, bora!' : 'Próximo';
+  const ultimo = passoTutorial === PASSOS.length - 1;
+  $('tutorialProximo').textContent = ultimo
+    ? (feito || !passo.opcional ? 'Entendi, bora!' : 'Pular o widget e terminar')
+    : 'Próximo';
+  $('tutorialPular').textContent = 'Pular o tutorial';
 }
 function fecharTutorial() {
   $('tutorial').hidden = true;
+  localStorage.setItem('chuvaai-tutorial-guiado-v1', '1');
   localStorage.setItem('chuvaai-tutorial-visto', '1');
 }
+$('tutorialAcao').addEventListener('click', () => {
+  const passo = PASSOS[passoTutorial];
+  if (passo && passo.chave && !passoFeito(passo.chave)) aguardandoPasso = passoTutorial;
+  try { if (passo && passo.fazer) passo.fazer(); }
+  catch (e) { alert('Não consegui abrir essa tela neste aparelho. Toque em Próximo e tente de novo depois.'); }
+  setTimeout(verificarRetornoTutorial, 700);
+  setTimeout(verificarRetornoTutorial, 1800);
+});
+$('tutorialConfirmar').addEventListener('click', () => {
+  localStorage.setItem('chuvaai-google-tempo', 'feito');
+  pintarGoogleTempo();
+  verificarRetornoTutorial(); /* verdinho ✅ e avança sozinho */
+});
 $('tutorialProximo').addEventListener('click', () => {
+  aguardandoPasso = null;
   if (passoTutorial < PASSOS.length - 1) { passoTutorial++; pintarPasso(); }
   else fecharTutorial();
 });
@@ -442,14 +705,130 @@ function pintarWidget() {
   $('toggleWidgetFundo').checked = localStorage.getItem('chuvaai-widget-transparente') !== '0';
 }
 $('btnWidget').addEventListener('click', () => {
-  if (NATIVE && window.ChuvaNative.pinWidget && window.ChuvaNative.pinWidget()) return;
-  alert('Neste aparelho é na mão, rapidinho:\n\n1. Segure o dedo num espaço vazio da tela inicial\n2. Toque em Widgets\n3. Procure ChuvaAí\n4. Segure o widget e arraste para a tela');
+  try {
+    if (NATIVE && window.ChuvaNative.pinWidget && window.ChuvaNative.pinWidget()) return;
+  } catch (e) {}
+  alert('Neste aparelho é na mão, rapidinho:\n\n' + (dicaMarca('widget')
+    || 'Segure o dedo num espaço vazio da tela inicial → Widgets → ChuvaAí → segure e arraste para a tela.'));
 });
 $('toggleWidgetFundo').addEventListener('change', () => {
   const transparente = $('toggleWidgetFundo').checked;
   localStorage.setItem('chuvaai-widget-transparente', transparente ? '1' : '0');
   if (NATIVE && window.ChuvaNative.setWidgetTransparent) window.ChuvaNative.setWidgetTransparent(transparente);
 });
+
+/* Versão do APK instalado (a interface web atualiza sozinha e pode
+   ser mais nova que o APK). APK antigo tinha o botão do Google morto
+   no HyperOS: nele, mostra o passo a passo manual em vez de chamar
+   o atalho que falhava em silêncio. Botão morto, nunca. */
+function apkMenorQue(maior, menor) {
+  try {
+    const v = String(window.ChuvaNative.versionName() || '').split('.');
+    const a = parseInt(v[0], 10) || 0, b = parseInt(v[1], 10) || 0;
+    return a < maior || (a === maior && b < menor);
+  } catch (e) { return false; }
+}
+function manualGoogleTempo() {
+  alert('Neste aparelho é na mão, rapidinho:\n\n1. Abra Configurações\n2. Toque em Apps → Google\n3. Toque em Notificações\n4. Procure "Previsão do tempo" ou "Condições climáticas atuais"\n5. Desligue "Mostrar notificações"\n6. Volte aqui e toque em "Já desativei"'
+    + (dicaMarca('google') ? '\n\n' + dicaMarca('google') : ''));
+}
+
+/* ---------- Desativar avisos de tempo do Google ---------- */
+function pintarGoogleTempo() {
+  const cartao = $('cartaoGoogleTempo');
+  if (!NATIVE) { cartao.hidden = true; return; }
+  cartao.hidden = false;
+  const estado = localStorage.getItem('chuvaai-google-tempo');
+  const feito = estado === 'feito';
+  $('googleTempoTexto').textContent = feito
+    ? '✅ Avisos de tempo do Google desativados. Quem avisa do clima agora é só o ChuvaAí.'
+    : 'Desative os avisos de tempo do Google para não receber aviso duplicado. Fica só o ChuvaAí cuidando do clima.';
+  $('btnGoogleTempo').textContent = feito
+    ? 'Abrir configurações do Google'
+    : 'Desativar avisos do Google';
+  $('btnGoogleTempo').classList.toggle('ligado', feito);
+  $('btnGoogleTempoFeito').hidden = feito;
+  $('btnGoogleTempoDepois').hidden = !!estado;
+}
+$('btnGoogleTempo').addEventListener('click', () => {
+  /* Cascata: canal direto → lista do Google → detalhes → manual.
+     APK anterior à 1.16 falhava em silêncio no HyperOS, então nele
+     vai direto pro passo a passo manual, visível na tela. */
+  try {
+    if (NATIVE && !apkMenorQue(1, 16)
+        && window.ChuvaNative.openGoogleWeatherNotifications
+        && window.ChuvaNative.openGoogleWeatherNotifications()) return;
+  } catch (e) {}
+  manualGoogleTempo();
+});
+$('btnGoogleTempoFeito').addEventListener('click', () => {
+  localStorage.setItem('chuvaai-google-tempo', 'feito');
+  pintarGoogleTempo();
+});
+$('btnGoogleTempoDepois').addEventListener('click', () => {
+  localStorage.setItem('chuvaai-google-tempo', 'depois');
+  pintarGoogleTempo();
+});
+
+/* ---------- Compartilhar e tentar de novo ---------- */
+$('btnCompartilhar').addEventListener('click', async () => {
+  const texto = '🌦️ Instala o ChuvaAí! Ele avisa antes de chover onde você está, '
+    + 'mostra radar ao vivo e diz direto se é pra levar guarda-chuva. '
+    + 'Baixa aqui: https://chuvaai.diegovansaviscabal.workers.dev/ChuvaAi.apk';
+  /* No aplicativo: intent nativo abre o WhatsApp de verdade.
+     (Antes caía no wa.me, que redireciona pra whatsapp:// e a
+     WebView mostrava ERR_UNKNOWN_URL_SCHEME.) */
+  if (NATIVE && window.ChuvaNative.shareWhatsApp) {
+    try { if (window.ChuvaNative.shareWhatsApp(texto)) return; } catch (e) {}
+    registrarErro('botao', 'compartilhar no WhatsApp não abriu');
+    mostrarConviteManual(texto);
+    return;
+  }
+  if (navigator.share) {
+    try { await navigator.share({ title: 'ChuvaAí', text: texto }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; registrarErro('botao', 'compartilhar falhou: ' + e.message); }
+  }
+  const janela = window.open('https://wa.me/?text=' + encodeURIComponent(texto), '_blank');
+  if (!janela) mostrarConviteManual(texto);
+});
+function mostrarConviteManual(texto) {
+  $('compartilharTexto').value = texto;
+  $('compartilharManual').hidden = false;
+  $('compartilharTexto').select();
+}
+$('btnCopiarConvite').addEventListener('click', async () => {
+  const ok = await copiarTexto($('compartilharTexto').value);
+  $('btnCopiarConvite').textContent = ok ? '✅ Copiado!' : 'Selecione e copie o texto acima';
+});
+
+/* ---------- Log de erros no rodapé ---------- */
+$('btnLogErros').addEventListener('click', () => {
+  const painel = $('painelLog');
+  painel.hidden = !painel.hidden;
+  if (!painel.hidden) $('logTexto').value = textoLog();
+});
+$('btnCopiarLog').addEventListener('click', async () => {
+  const ok = await copiarTexto(textoLog());
+  $('btnCopiarLog').textContent = ok ? '✅ Log copiado!' : 'Selecione e copie o log acima';
+  if (!ok) $('logTexto').select();
+});
+$('btnCompartilharLog').addEventListener('click', async () => {
+  const texto = textoLog();
+  if (NATIVE && window.ChuvaNative.shareText) {
+    try { if (window.ChuvaNative.shareText(texto)) return; } catch (e) {}
+  }
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Log de erros do ChuvaAí', text: texto }); return; }
+    catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const ok = await copiarTexto(texto);
+  $('btnCompartilharLog').textContent = ok ? '✅ Log copiado!' : 'Copie o log acima';
+});
+$('btnLimparLog').addEventListener('click', () => {
+  try { localStorage.removeItem(LOG_CHAVE); } catch (e) {}
+  $('logTexto').value = textoLog();
+});
+$('btnTentarDeNovo').addEventListener('click', () => { buscarPrevisao(); buscarInmet(); iniciarRadar(); });
 
 /* ---------- Início ---------- */
 $('btnAtualizar').addEventListener('click', () => { buscarPrevisao(); buscarInmet(); iniciarRadar(); });
@@ -459,14 +838,28 @@ $('radarPlay').addEventListener('click', () => {
 });
 $('radarZoomMais').addEventListener('click', () => { radar.zoom = Math.min(10, radar.zoom + 1); desenharRadar(); });
 $('radarZoomMenos').addEventListener('click', () => { radar.zoom = Math.max(4, radar.zoom - 1); desenharRadar(); });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { buscarPrevisao(); pintarAlerta(); pintarWidget(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { buscarPrevisao(); pintarAlerta(); pintarWidget(); pintarGoogleTempo(); if (!$('tutorial').hidden) { pintarPasso(); setTimeout(verificarRetornoTutorial, 350); } } });
+window.addEventListener('focus', () => { if (!$('tutorial').hidden) setTimeout(verificarRetornoTutorial, 350); });
+/* Enquanto espera o retorno de um passo, confere a cada segundo:
+   pega diálogo de permissão, alerta ligado na hora e widget pinado. */
+setInterval(() => { if (!document.hidden && aguardandoPasso !== null) verificarRetornoTutorial(); }, 1000);
 window.addEventListener('online', () => buscarPrevisao());
 
 if (!NATIVE) $('baixarApk').hidden = false;
 $('toggleSom').checked = localStorage.getItem('chuvaai-alerta-som') !== '0';
 pintarAlerta();
+pintarGoogleTempo();
+/* Abertura instantânea: mostra a última previsão guardada na hora,
+   enquanto a nova baixa por trás. */
+try {
+  const cacheInicial = JSON.parse(localStorage.getItem('chuvaai-cache'));
+  if (cacheInicial && cacheInicial.dados
+      && cacheInicial.lugar && cacheInicial.lugar.nome === lugar.nome) {
+    renderizar(cacheInicial.dados, true);
+  }
+} catch (e) {}
 if (lugar.gps) usarGps(true);
 buscarPrevisao(); buscarInmet(); iniciarRadar();
 setInterval(() => { if (!document.hidden) { buscarPrevisao(); buscarInmet(); } }, 10 * 60000);
-if (!localStorage.getItem('chuvaai-tutorial-visto')) mostrarTutorial();
+if (!localStorage.getItem('chuvaai-tutorial-guiado-v1')) mostrarTutorial();
 if ('serviceWorker' in navigator && !NATIVE) navigator.serviceWorker.register('service-worker.js').catch(() => {});

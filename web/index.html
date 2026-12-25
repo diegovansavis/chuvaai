@@ -22,13 +22,17 @@
 </header>
 
 <main>
-  <div id="avisoOffline" class="aviso-offline" hidden></div>
+  <div id="avisoOffline" class="aviso-offline" hidden>
+    <span id="avisoOfflineTexto"></span>
+    <button id="btnTentarDeNovo" class="btn-tentar">Tentar de novo</button>
+  </div>
 
-  <section id="veredito" class="cartao veredito carregando">
+  <section id="veredito" class="cartao veredito carregando" aria-live="polite">
     <p class="rotulo">Vai chover aí?</p>
     <h2 id="vereditoTitulo">Olhando o céu…</h2>
     <p id="vereditoDetalhe" class="veredito-detalhe"></p>
     <div id="vereditoCapa" class="capa" hidden></div>
+    <div id="avisoSol" class="aviso-sol" hidden></div>
   </section>
 
   <section id="avisosInmet" hidden>
@@ -114,6 +118,26 @@
     </label>
   </section>
 
+  <section id="cartaoGoogleTempo" class="cartao" hidden>
+    <h3 class="secao-titulo">🔕 Só o ChuvaAí avisando</h3>
+    <p class="texto-curto" id="googleTempoTexto">Desative os avisos de tempo do Google para não receber aviso duplicado. Fica só o ChuvaAí cuidando do clima.</p>
+    <button id="btnGoogleTempo" class="btn-grande">Desativar avisos do Google</button>
+    <p class="legenda">Na tela que abrir (<strong>Previsão do tempo</strong> ou <strong>Condições climáticas atuais</strong>), desligue <strong>Mostrar notificações</strong>. Depois volte aqui e toque em <strong>Já desativei</strong>.</p>
+    <button id="btnGoogleTempoFeito" class="btn-confirmar">✅ Já desativei</button>
+    <button id="btnGoogleTempoDepois" class="link-botao">Depois</button>
+  </section>
+
+  <section class="cartao">
+    <h3 class="secao-titulo">💬 Mandar pra família</h3>
+    <p class="texto-curto">Gostou? Manda o ChuvaAí pra quem você gosta. A mensagem já vai pronta, com o link de download.</p>
+    <button id="btnCompartilhar" class="btn-grande">Compartilhar no WhatsApp</button>
+    <div id="compartilharManual" hidden>
+      <p class="legenda">Não consegui abrir o WhatsApp. Copie a mensagem e mande pra quem quiser:</p>
+      <textarea id="compartilharTexto" class="log-texto" rows="4" readonly></textarea>
+      <button id="btnCopiarConvite" class="btn-secundario">Copiar mensagem</button>
+    </div>
+  </section>
+
   <section id="baixarApk" class="cartao" hidden>
     <h3 class="secao-titulo">📱 Aplicativo Android</h3>
     <p class="texto-curto">Com o aplicativo instalado, o alerta de chuva funciona com a tela bloqueada e ele se atualiza sozinho.</p>
@@ -122,8 +146,16 @@
 
   <footer>
     <p>Fontes grátis: Open-Meteo (previsão), RainViewer (radar) e INMET (avisos oficiais). Previsão é estimativa — o céu pode mudar rápido, principalmente pancada de verão.</p>
-    <p id="versaoRodape">ChuvaAí 1.1</p>
+    <p id="versaoRodape">ChuvaAí 1.18</p>
     <button id="btnTutorial" class="link-botao">Ver o tutorial de novo</button>
+    <button id="btnLogErros" class="link-botao">Log de erros</button>
+    <div id="painelLog" hidden>
+      <p class="legenda">Erros do aplicativo guardados só neste celular, sem dados pessoais. Se algo der errado, copie ou compartilhe este log pra correção.</p>
+      <textarea id="logTexto" class="log-texto" rows="8" readonly></textarea>
+      <button id="btnCopiarLog" class="btn-grande">Copiar log</button>
+      <button id="btnCompartilharLog" class="btn-secundario">Compartilhar log</button>
+      <button id="btnLimparLog" class="link-botao">Limpar log</button>
+    </div>
   </footer>
 </main>
 
@@ -132,8 +164,11 @@
     <img src="icons/icon-192.png" alt="" class="tutorial-logo">
     <h2 id="tutorialTitulo"></h2>
     <p id="tutorialTexto"></p>
+    <p id="tutorialEstado" class="tutorial-estado" hidden></p>
+    <button id="tutorialAcao" class="btn-grande" hidden></button>
+    <button id="tutorialConfirmar" class="btn-confirmar" hidden>✅ Já desativei</button>
     <div class="tutorial-pontos" id="tutorialPontos"></div>
-    <button id="tutorialProximo" class="btn-grande">Próximo</button>
+    <button id="tutorialProximo" class="btn-secundario">Próximo</button>
     <button id="tutorialPular" class="link-botao">Pular</button>
   </div>
 </div>

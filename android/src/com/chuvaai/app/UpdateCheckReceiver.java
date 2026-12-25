@@ -12,6 +12,12 @@ import android.content.Intent;
  */
 public class UpdateCheckReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context context, Intent intent) {
+        // Redisparo de 1 em 1 minuto do aviso de versão nova (sem rede):
+        // se foi dispensado deslizando, volta; já na tela, não empilha.
+        if (intent != null && intent.getBooleanExtra(Updater.EXTRA_REDISPARO, false)) {
+            Updater.tickRedisparo(context);
+            return;
+        }
         Updater.agendar(context);
         final PendingResult resultado = goAsync();
         Updater.checkBackground(context, false, resultado::finish);

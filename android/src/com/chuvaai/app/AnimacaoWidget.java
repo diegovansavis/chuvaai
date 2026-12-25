@@ -22,29 +22,45 @@ import android.widget.RemoteViews;
  * sol com raios girando, nuvem se mexendo, pingos caindo,
  * nuvem escura com raio piscando e lua à noite.
  *
- * Economia de bateria: o alarme é RTC (NÃO acorda o celular) — com a
- * tela apagada nada roda; quando a pessoa acende a tela, o quadro
- * pendente dispara e a animação continua a cada ~1 segundo, só
- * redesenhando o desenhinho (atualização parcial do widget).
+ * Quem anima de verdade é o RainWatchService (serviço em primeiro
+ * plano, Handler de 250 ms): alarme nesse ritmo é estrangulado pelo
+ * Android/HyperOS e o desenhinho mal mudava no POCO. Este receiver é
+ * só reserva pra quando o vigia está desligado — alarme RTC que não
+ * acorda o celular, redesenhando só o desenhinho (parcial).
  */
 public class AnimacaoWidget extends BroadcastReceiver {
 
     private static final String ACAO = "com.chuvaai.app.ANIM_TICK";
-    private static final long INTERVALO_MS = 1000;
+    private static final long INTERVALO_MS = 250; // 4 quadros por segundo
+    private static final int QUADROS = 8; // ciclo de 2 segundos
 
     @Override public void onReceive(Context context, Intent intent) {
+        // Se o vigia (serviço em primeiro plano) está animando, ele manda:
+        // este alarme vira só vigia de reserva, conferindo de 5 em 5 s.
+        // Alarme de 250 ms é estrangulado pelo HyperOS e a animação
+        // ficava lenta de verdade no aparelho.
+        if (System.currentTimeMillis() - RainWatchService.ultimoQuadroMs < 2000) {
+            AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+            if (am != null) am.setAndAllowWhileIdle(AlarmManager.RTC,
+                    System.currentTimeMillis() + 5000, pending(context));
+            return;
+        }
         // Tela acesa = oportunidade de conferir versão nova sem abrir o
         // app; a trava de 5 min do Updater limita a rede de verdade.
-        Updater.checkBackground(context, false);
+        // Só 1x por ciclo da animação, para não pesar a cada quadro.
+        if ((SystemClock.elapsedRealtime() / INTERVALO_MS) % QUADROS == 0) {
+            Updater.checkBackground(context, false);
+        }
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, ChuvaWidget.class));
         if (ids.length == 0) return;
         SharedPreferences sp = context.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE);
         int codigo = sp.getInt("widget_codigo", 0);
         boolean dia = sp.getBoolean("widget_dia", true);
-        int quadro = (int) ((SystemClock.elapsedRealtime() / INTERVALO_MS) % 4);
+        int quadro = (int) ((SystemClock.elapsedRealtime() / INTERVALO_MS) % QUADROS);
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_chuva);
         views.setImageViewBitmap(R.id.widget_anim, desenhar(codigo, dia, quadro));
+        views.setTextViewText(R.id.widget_relogio, ChuvaWidget.relogioAgora());
         for (int id : ids) manager.partiallyUpdateAppWidget(id, views);
         agendar(context);
     }
@@ -54,7 +70,9 @@ public class AnimacaoWidget extends BroadcastReceiver {
         AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
         if (am == null) return;
         long quando = System.currentTimeMillis() + INTERVALO_MS;
-        am.setWindow(AlarmManager.RTC, quando, 600, pending(context));
+        // RTC sem WAKEUP: dispara no ritmo com a tela acesa e não
+        // acorda o celular com a tela apagada.
+        am.setAndAllowWhileIdle(AlarmManager.RTC, quando, pending(context));
     }
 
     public static void cancelar(Context context) {
@@ -78,15 +96,15 @@ public class AnimacaoWidget extends BroadcastReceiver {
         if (tempestade || chuva) {
             nuvem(c, p, 120, 92, tempestade ? 0xFF37404C : 0xFF5B6B7D, quadro);
             pingos(c, p, quadro);
-            if (tempestade && quadro % 2 == 0) raio(c, p);
+            if (tempestade && quadro % 4 != 3) raio(c, p, quadro);
         } else if (codigo == 3 || codigo == 45 || codigo == 48) {
-            float dx = (quadro % 2 == 0) ? -6 : 6;
+            float dx = (float) Math.sin(quadro * Math.PI / 4) * 7;
             nuvem(c, p, 120 + dx, 105, 0xFF8FA3B8, quadro);
             nuvem(c, p, 95 - dx, 140, 0xFF6E8299, quadro);
         } else if (codigo >= 1 && codigo <= 2) {
             if (dia) sol(c, p, 82, 78, 34, quadro);
             else lua(c, p, 82, 74, quadro);
-            float dx = (quadro % 2 == 0) ? -5 : 5;
+            float dx = (float) Math.sin(quadro * Math.PI / 4) * 6;
             nuvem(c, p, 135 + dx, 128, 0xFFD7E3EE, quadro);
         } else {
             if (dia) sol(c, p, 120, 118, 52, quadro);
@@ -100,7 +118,7 @@ public class AnimacaoWidget extends BroadcastReceiver {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeWidth(11);
         p.setColor(0xFFFFB300);
-        double giro = Math.toRadians(quadro * 11.25);
+        double giro = Math.toRadians(quadro * 5.625);
         for (int i = 0; i < 8; i++) {
             double a = giro + i * Math.PI / 4;
             float x1 = cx + (float) Math.cos(a) * (r + 12);
@@ -129,7 +147,7 @@ public class AnimacaoWidget extends BroadcastReceiver {
         p.setColor(0xFFFFFFFF);
         float[][] estrelas = {{cx + 62, cy - 38}, {cx + 78, cy + 6}, {cx + 48, cy + 44}};
         for (int i = 0; i < estrelas.length; i++) {
-            float s = ((quadro + i) % 2 == 0) ? 6 : 3.5f;
+            float s = 4.5f + (float) Math.sin((quadro + i * 3) * Math.PI / 4) * 2f;
             c.drawCircle(estrelas[i][0], estrelas[i][1], s, p);
         }
     }
@@ -150,16 +168,16 @@ public class AnimacaoWidget extends BroadcastReceiver {
         p.setStrokeCap(Paint.Cap.ROUND);
         p.setStrokeWidth(9);
         p.setColor(0xFF4FC3F7);
-        float[] xs = {62, 98, 134, 170};
+        float[] xs = {54, 82, 110, 138, 166, 190};
         for (int i = 0; i < xs.length; i++) {
-            float y = 150 + ((quadro + i) % 4) * 16;
-            c.drawLine(xs[i], y, xs[i] - 7, y + 24, p);
+            float y = 142 + ((quadro + i * 3) % QUADROS) * 10;
+            c.drawLine(xs[i], y, xs[i] - 6, y + 22, p);
         }
     }
 
-    private static void raio(Canvas c, Paint p) {
+    private static void raio(Canvas c, Paint p, int quadro) {
         p.setStyle(Paint.Style.FILL);
-        p.setColor(0xFFFFD600);
+        p.setColor(quadro % 2 == 0 ? 0xFFFFD600 : 0xFFFFF59D);
         Path path = new Path();
         path.moveTo(128, 138);
         path.lineTo(98, 196);

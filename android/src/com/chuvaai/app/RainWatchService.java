@@ -14,6 +14,10 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.widget.RemoteViews;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -40,6 +44,57 @@ public class RainWatchService extends Service {
     private static final String CANAL_ALERTA = "alerta-chuva";
     private static final long INTERVALO_MS = 10 * 60 * 1000L;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    // Animação do widget roda aqui dentro: alarme de 250 ms é
+    // estrangulado pelo Android/HyperOS (setAndAllowWhileIdle tem cota
+    // e é agrupado), e o desenhinho mal mudava de um segundo pro outro
+    // no POCO. No serviço em primeiro plano o Handler mantém 4 quadros
+    // por segundo de verdade com a tela acesa; tela apagada, não desenha.
+    static volatile long ultimoQuadroMs = 0;
+    private int quadro = 0;
+    private final Runnable animacao = new Runnable() {
+        @Override public void run() {
+            desenharQuadro();
+            handler.postDelayed(this, 250);
+        }
+    };
+
+    private void desenharQuadro() {
+        try {
+            PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+            if (pm != null && !pm.isInteractive()) return; // tela apagada: nada
+            AppWidgetManager manager = AppWidgetManager.getInstance(this);
+            int[] ids = manager.getAppWidgetIds(new ComponentName(this, ChuvaWidget.class));
+            if (ids.length == 0) return;
+            SharedPreferences sp = getSharedPreferences(Config.PREFS, MODE_PRIVATE);
+            int codigo = sp.getInt("widget_codigo", 0);
+            boolean dia = sp.getBoolean("widget_dia", true);
+            quadro = (quadro + 1) % 8;
+            RemoteViews views = new RemoteViews(getPackageName(), R.layout.widget_chuva);
+            views.setImageViewBitmap(R.id.widget_anim,
+                    AnimacaoWidget.desenhar(codigo, dia, quadro));
+            // Relógio com segundos contando (pedido de Diego): mesmo
+            // redesenho parcial do desenhinho, só com a tela acesa.
+            views.setTextViewText(R.id.widget_relogio, ChuvaWidget.relogioAgora());
+            for (int id : ids) manager.partiallyUpdateAppWidget(id, views);
+            ultimoQuadroMs = System.currentTimeMillis();
+            // 1x por ciclo (2 s): republica aviso de update dispensado.
+            if (quadro == 0) Updater.checkBackground(this, false);
+        } catch (Exception ignored) {}
+    }
+    // Redisparo do aviso de atualização a cada 1 minuto (ideia de
+    // Diego): no serviço em primeiro plano o Handler não é
+    // estrangulado pelo HyperOS. Tela apagada não republica nem
+    // acorda o celular — ao acender, o próximo minuto traz o aviso
+    // (e o deleteIntent/alarme sem wakeup reforçam).
+    private final Runnable redisparoUpdate = new Runnable() {
+        @Override public void run() {
+            try {
+                PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                if (pm == null || pm.isInteractive()) Updater.tickRedisparo(RainWatchService.this);
+            } catch (Exception ignored) {}
+            handler.postDelayed(this, Updater.INTERVALO_REDISPARO_MS);
+        }
+    };
     private final Runnable ronda = new Runnable() {
         @Override public void run() {
             new Thread(RainWatchService.this::conferir).start();
@@ -62,6 +117,8 @@ public class RainWatchService extends Service {
         criarCanais();
         startForeground(41, notificacaoVigia());
         handler.post(ronda);
+        handler.post(animacao);
+        handler.postDelayed(redisparoUpdate, Updater.INTERVALO_REDISPARO_MS);
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
@@ -70,6 +127,8 @@ public class RainWatchService extends Service {
 
     @Override public void onDestroy() {
         handler.removeCallbacks(ronda);
+        handler.removeCallbacks(animacao);
+        handler.removeCallbacks(redisparoUpdate);
         super.onDestroy();
     }
 

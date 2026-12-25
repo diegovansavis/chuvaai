@@ -35,9 +35,15 @@ import java.nio.charset.StandardCharsets;
  * Diego não quer ficar abrindo o app pra descobrir versão nova: a
  * conferência roda em segundo plano (alarme a cada 15 min, vigia de chuva,
  * widget e ao ligar o celular) e, achando versão nova no version.json
- * da Cloudflare dele, mostra notificação FIXA (ongoing, não some
- * deslizando) com ação "Atualizar". A notificação só fecha quando ele
- * toca pra atualizar ou quando a versão instalada já é a nova.
+ * da Cloudflare dele, mostra notificação FIXA com ação "Atualizar".
+ * Android/HyperOS novos deixam dispensar até notificação ongoing,
+ * então o aviso é republicado na hora se for deslizado (deleteIntent)
+ * e em toda conferência periódica, até a versão nova estar instalada.
+ * Só some de vez ao atualizar. Ideia de Diego (25/12/2026): redisparar
+ * o aviso a cada 1 minuto enquanto houver versão nova não instalada —
+ * se dispensar deslizando, em até 1 minuto ele volta (o deleteIntent
+ * traz na hora quando o sistema avisa; o ciclo de 1 min cobre quando
+ * o HyperOS não avisa). Já na tela, não empilha nem repete o som.
  * Um toque de som só na primeira vez por versão; depois fica quieta.
  *
  * O Android SEMPRE pede a confirmação do usuário para instalar fora da
@@ -58,6 +64,17 @@ public final class Updater {
     public static final String EXTRA_ATUALIZAR = "chuvaai_atualizar";
     private static volatile boolean baixando = false;
     public static final String EXTRA_APK_URL = "chuvaai_apk_url";
+    public static final String EXTRA_CODE = "chuvaai_update_code";
+    public static final String EXTRA_VERSION_NAME = "chuvaai_version_name";
+    // Depois de tocar em Atualizar, não republicar por um tempo: a pessoa
+    // está baixando/instalando. Se cancelar a instalação, o aviso volta
+    // sozinho depois dessa folga (ninguém fica desatualizado).
+    // Folga curta depois de tocar em Atualizar: pausa enquanto baixa/
+    // instala; se a pessoa cancelar, o ciclo de 1 min traz o aviso de
+    // volta logo (antes eram 10 min e parecia que tinha sumido).
+    private static final long FOLGA_APOS_TOCAR_MS = 2 * 60 * 1000L;
+    static final long INTERVALO_REDISPARO_MS = 60 * 1000L;
+    public static final String EXTRA_REDISPARO = "chuvaai_redisparo";
 
     /**
      * Agenda a próxima conferência em segundo plano (15 min).
@@ -80,6 +97,41 @@ public final class Updater {
             am.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
                     SystemClock.elapsedRealtime() + daquiMs, pi);
         } catch (Exception ignored) {}
+    }
+
+    /**
+     * Agenda o próximo redisparo do aviso (1 min), só enquanto houver
+     * versão nova pendente. Alarme ELAPSED_REALTIME SEM wakeup: não
+     * acorda o celular com a tela apagada (dispara ao acordar/acender),
+     * e com a tela acesa o vigia em primeiro plano também redispara
+     * de minuto em minuto pelo Handler dele, sem estrangulamento.
+     */
+    public static void agendarRedisparo(Context ctx) {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE);
+            int code = sp.getInt("update_pendente_code", 0);
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            Intent i = new Intent(ctx, UpdateCheckReceiver.class);
+            i.putExtra(EXTRA_REDISPARO, true);
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, 46, i,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            if (code <= Config.installedVersionCode(ctx)) { am.cancel(pi); return; }
+            long espera = INTERVALO_REDISPARO_MS;
+            long tocou = sp.getLong("update_tocou_ms", 0);
+            if (tocou > 0) { // pausa do baixar/instalar: acorda no fim da folga
+                long falta = tocou + FOLGA_APOS_TOCAR_MS - System.currentTimeMillis();
+                if (falta > espera) espera = falta;
+            }
+            am.set(AlarmManager.ELAPSED_REALTIME,
+                    SystemClock.elapsedRealtime() + espera, pi);
+        } catch (Exception ignored) {}
+    }
+
+    /** Ciclo de 1 minuto: republica se dispensado e agenda o próximo. */
+    public static void tickRedisparo(Context ctx) {
+        republicarSePendente(ctx);
+        agendarRedisparo(ctx);
     }
 
     /** Conferência ao abrir o app: diálogo + notificação fixa se houver nova. */
@@ -110,7 +162,7 @@ public final class Updater {
                                             + "por isso o aviso de versão nova não aparece. "
                                             + "Toque em Permitir avisos pra ligar." : ""))
                             .setPositiveButton("Atualizar", (d, w) -> {
-                                limparNotificacao(activity);
+                                ocultarParaAtualizar(activity);
                                 downloadAndInstall(activity, apkUrl);
                             })
                             .setNegativeButton("Depois", null);
@@ -150,6 +202,9 @@ public final class Updater {
         SharedPreferences sp = ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE);
         long agora = System.currentTimeMillis();
         if (!forcar && agora - sp.getLong("update_ultima_checagem_ms", 0) < TRAVA_BG_MS) {
+            // Sem rede, mas se a pessoa dispensou o aviso ele volta já:
+            // o HyperOS/Android novo deixa deslizar notificação ongoing.
+            republicarSePendente(ctx);
             if (aoTerminar != null) aoTerminar.run();
             return;
         }
@@ -163,13 +218,16 @@ public final class Updater {
                 String versionName = remote.optString("versionName", "");
                 if (remoteCode <= Config.installedVersionCode(ctx) || apkUrl.isEmpty()) {
                     limparNotificacao(ctx);
-                } else {
+                } else if (!tocouAtualizarRecente(ctx)) {
                     mostrarNotificacao(ctx, remoteCode, versionName, apkUrl);
+                } else {
+                    agendarRedisparo(ctx); // volta sozinho ao fim da folga
                 }
             } catch (Exception ignored) {
                 // Sem rede: libera nova tentativa em 2 min, sem inventar.
                 sp.edit().putLong("update_ultima_checagem_ms",
                         System.currentTimeMillis() - TRAVA_BG_MS + TRAVA_FALHA_MS).apply();
+                republicarSePendente(ctx);
             } finally {
                 if (aoTerminar != null) aoTerminar.run();
             }
@@ -192,13 +250,29 @@ public final class Updater {
         }
         SharedPreferences sp = ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE);
         boolean jaAvisou = sp.getInt("update_notificado_code", 0) == remoteCode;
-        sp.edit().putInt("update_notificado_code", remoteCode).apply();
+        // Guarda a atualização pendente: se o aviso for dispensado
+        // deslizando, ele é republicado na hora (deleteIntent) e nas
+        // conferências periódicas, até a versão nova estar instalada.
+        sp.edit().putInt("update_notificado_code", remoteCode)
+                .putInt("update_pendente_code", remoteCode)
+                .putString("update_pendente_name", versionName)
+                .putString("update_pendente_url", apkUrl).apply();
 
         Intent abrir = new Intent(ctx, MainActivity.class);
         abrir.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
         abrir.putExtra(EXTRA_ATUALIZAR, true);
         abrir.putExtra(EXTRA_APK_URL, apkUrl);
         PendingIntent pi = PendingIntent.getActivity(ctx, 44, abrir,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        // Android/HyperOS novos permitem dispensar até notificação
+        // ongoing. O deleteIntent avisa o app na hora e o aviso volta,
+        // quieto (sem som de novo), até tocar em Atualizar.
+        Intent dispensou = new Intent(ctx, UpdateDismissReceiver.class);
+        dispensou.putExtra(EXTRA_CODE, remoteCode);
+        dispensou.putExtra(EXTRA_VERSION_NAME, versionName);
+        dispensou.putExtra(EXTRA_APK_URL, apkUrl);
+        PendingIntent piDispensou = PendingIntent.getBroadcast(ctx, 45, dispensou,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         String texto = "Toque em Atualizar pra instalar"
@@ -211,6 +285,7 @@ public final class Updater {
                 .setContentText(texto)
                 .setStyle(new Notification.BigTextStyle().bigText(texto))
                 .setContentIntent(pi)
+                .setDeleteIntent(piDispensou)
                 .setOngoing(true)
                 .setAutoCancel(false)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -220,6 +295,8 @@ public final class Updater {
                 .addAction(new Notification.Action.Builder(
                         android.R.drawable.stat_sys_download, "Atualizar", pi).build());
         nm.notify(NOTIF_ID, b.build());
+        sp.edit().putLong("update_ultimo_disparo_ms", System.currentTimeMillis()).apply();
+        agendarRedisparo(ctx); // ciclo de 1 min enquanto não atualizar
     }
 
     /** Notificação desligada = aviso de versão nova nunca aparece. */
@@ -233,19 +310,100 @@ public final class Updater {
         }
     }
 
+    /** Sem versão nova (ou já instalada): some de vez e não volta. */
     public static void limparNotificacao(Context ctx) {
         try {
             NotificationManager nm = (NotificationManager)
                     ctx.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm != null) nm.cancel(NOTIF_ID);
             ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE).edit()
-                    .remove("update_notificado_code").apply();
+                    .remove("update_notificado_code")
+                    .remove("update_pendente_code")
+                    .remove("update_pendente_name")
+                    .remove("update_pendente_url")
+                    .remove("update_tocou_ms").apply();
+            agendarRedisparo(ctx); // sem pendência: cancela o ciclo
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Tocou em Atualizar: esconde o aviso enquanto baixa/instala, mas
+     * mantém a pendência guardada. Se a instalação for cancelada, o
+     * aviso volta sozinho depois da folga.
+     */
+    private static void ocultarParaAtualizar(Context ctx) {
+        try {
+            ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE).edit()
+                    .putLong("update_tocou_ms", System.currentTimeMillis()).apply();
+            NotificationManager nm = (NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(NOTIF_ID);
+            agendarRedisparo(ctx); // se cancelar a instalação, volta
+        } catch (Exception ignored) {}
+    }
+
+    private static boolean tocouAtualizarRecente(Context ctx) {
+        long tocou = ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE)
+                .getLong("update_tocou_ms", 0);
+        return tocou > 0 && System.currentTimeMillis() - tocou < FOLGA_APOS_TOCAR_MS;
+    }
+
+    private static boolean avisoNaTela(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager)
+                    ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            for (android.service.notification.StatusBarNotification ativa
+                    : nm.getActiveNotifications()) {
+                if (ativa.getId() == NOTIF_ID) return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    /**
+     * Se há versão nova pendente e o aviso não está na tela (foi
+     * dispensado deslizando), republica quieto, sem rede e sem som.
+     * Chamado pelo deleteIntent e por toda conferência periódica
+     * (alarme, widget, vigia, tick da animação).
+     */
+    public static void republicarSePendente(Context ctx) {
+        try {
+            SharedPreferences sp = ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE);
+            int code = sp.getInt("update_pendente_code", 0);
+            String url = sp.getString("update_pendente_url", "");
+            if (code <= Config.installedVersionCode(ctx) || url == null || url.isEmpty()) {
+                if (code > 0) limparNotificacao(ctx);
+                return;
+            }
+            if (tocouAtualizarRecente(ctx) || avisoNaTela(ctx)) {
+                agendarRedisparo(ctx); // já na tela: só confere no próximo minuto
+                return;
+            }
+            mostrarNotificacao(ctx, code,
+                    sp.getString("update_pendente_name", ""), url);
+        } catch (Exception ignored) {}
+    }
+
+    /** A pessoa dispensou o aviso deslizando: ele volta na hora. */
+    public static void aoDispensar(Context ctx, int code, String versionName, String apkUrl) {
+        try {
+            if (code <= Config.installedVersionCode(ctx)) {
+                limparNotificacao(ctx);
+                return;
+            }
+            // Garante a pendência guardada mesmo se as prefs se perderam.
+            ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE).edit()
+                    .putInt("update_pendente_code", code)
+                    .putString("update_pendente_name", versionName == null ? "" : versionName)
+                    .putString("update_pendente_url", apkUrl == null ? "" : apkUrl).apply();
+            republicarSePendente(ctx);
         } catch (Exception ignored) {}
     }
 
     /** Toque na notificação: fecha a notificação e baixa/instala. */
     public static void atualizarAgora(Activity activity, String apkUrl) {
-        limparNotificacao(activity);
+        ocultarParaAtualizar(activity);
         if (apkUrl == null || apkUrl.isEmpty()) {
             check(activity);
             return;
@@ -303,6 +461,8 @@ public final class Updater {
                 baixando = false;
                 toast(ctx, "Não consegui baixar a atualização. Tenta de novo com internet boa.",
                         Toast.LENGTH_LONG);
+                ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE)
+                        .edit().remove("update_tocou_ms").apply();
                 checkBackground(ctx, true);
             }
         }).start();
@@ -317,6 +477,8 @@ public final class Updater {
                     Uri.parse("package:" + ctx.getPackageName()));
             settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(settings);
+            ctx.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE)
+                    .edit().remove("update_tocou_ms").apply();
             checkBackground(ctx, true);
             return;
         }

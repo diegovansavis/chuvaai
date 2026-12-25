@@ -40,8 +40,20 @@ public final class Battery {
             try {
                 a.startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
             } catch (Exception e2) {
-                Toast.makeText(a, "Abra Configurações > Apps > ChuvaAí > Bateria "
-                        + "e marque Sem restrições.", Toast.LENGTH_LONG).show();
+                // Último atalho: detalhes do app, onde toda marca
+                // (Samsung, Motorola, Xiaomi/POCO, Android puro) tem
+                // a opção Bateria. O reconhecimento continua pelo
+                // isIgnoringBatteryOptimizations, que é do Android e
+                // vale igual quando a pessoa marca "Sem restrições" /
+                // "Nenhuma restrição" na tela da marca.
+                try {
+                    a.startActivity(new Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + a.getPackageName())));
+                } catch (Exception e3) {
+                    Toast.makeText(a, "Abra Configurações > Apps > ChuvaAí > Bateria "
+                            + "e marque Sem restrições.", Toast.LENGTH_LONG).show();
+                }
             }
         }
     }

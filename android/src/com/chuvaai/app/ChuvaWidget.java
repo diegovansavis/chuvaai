@@ -33,6 +33,12 @@ public class ChuvaWidget extends AppWidgetProvider {
     @Override public void onUpdate(Context context, AppWidgetManager manager, int[] ids) {
         // Junto do ciclo do widget (30 min): tem versão nova do app?
         Updater.checkBackground(context, false);
+        // O vigia em primeiro plano é quem anima o widget rápido;
+        // se o alerta está ligado, garante ele de pé.
+        try {
+            if (context.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE)
+                    .getBoolean("alerta_ligado", false)) RainWatchService.ligar(context);
+        } catch (Exception ignored) {}
         AnimacaoWidget.agendar(context);
         final PendingResult resultado = goAsync();
         new Thread(() -> {
@@ -61,6 +67,12 @@ public class ChuvaWidget extends AppWidgetProvider {
         }).start();
     }
 
+    /** Relógio do widget: HH:MM:SS em 24h, contando os segundos. */
+    public static String relogioAgora() {
+        return new SimpleDateFormat("HH:mm:ss", Locale.forLanguageTag("pt-BR"))
+                .format(new Date());
+    }
+
     private static RemoteViews montar(Context context) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_chuva);
         Intent abrir = new Intent(context, MainActivity.class);
@@ -81,11 +93,13 @@ public class ChuvaWidget extends AppWidgetProvider {
                 Double.doubleToLongBits(-51.93861)));
         String local = sp.getString("widget_local", "Maringá, PR");
         views.setTextViewText(R.id.widget_local, local);
+        views.setTextViewText(R.id.widget_relogio, relogioAgora());
         try {
             String url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
                     + "&longitude=" + lon
                     + "&current=temperature_2m,precipitation,weather_code,is_day"
                     + "&minutely_15=precipitation,precipitation_probability,weather_code"
+                    + "&hourly=uv_index"
                     + "&timezone=auto&forecast_days=2";
             JSONObject d = new JSONObject(baixar(url));
             JSONObject atual = d.getJSONObject("current");
@@ -100,7 +114,12 @@ public class ChuvaWidget extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_veredito, veredito(d, atual));
             String hora = new SimpleDateFormat("HH:mm", Locale.forLanguageTag("pt-BR"))
                     .format(new Date());
-            views.setTextViewText(R.id.widget_hora, "Atualizado às " + hora + " · ChuvaAí");
+            double uv = uvDeHoje(d, atual);
+            boolean solForte = dia && uv >= 6
+                    && atual.optDouble("precipitation", 0) <= 0 && !ehChuva(codigo) && codigo != 3;
+            views.setTextViewText(R.id.widget_hora, "Atualizado às " + hora
+                    + (solForte ? " · ☀️ UV " + Math.round(uv) + " — protetor!"
+                                : " · ChuvaAí"));
         } catch (Exception e) {
             views.setTextViewText(R.id.widget_veredito, "Sem internet — toque para abrir");
         }
@@ -133,6 +152,28 @@ public class ChuvaWidget extends AppWidgetProvider {
         return chanceMax >= 30
                 ? "🌤️ Talvez chova (" + chanceMax + "%) — guarda-chuva na bolsa"
                 : "☀️ Sem chuva nas próximas horas";
+    }
+
+    /** Maior UV de hoje daqui pra frente (ou o da hora atual). */
+    private static double uvDeHoje(JSONObject d, JSONObject atual) {
+        try {
+            JSONObject h = d.optJSONObject("hourly");
+            if (h == null) return 0;
+            JSONArray tempos = h.optJSONArray("time");
+            JSONArray uvs = h.optJSONArray("uv_index");
+            if (tempos == null || uvs == null) return 0;
+            String hoje = atual.getString("time").substring(0, 10);
+            long agora = parseIso(atual.getString("time"));
+            double maior = 0;
+            for (int i = 0; i < tempos.length() && i < uvs.length(); i++) {
+                if (!tempos.getString(i).startsWith(hoje)) continue;
+                if (parseIso(tempos.getString(i)) < agora - 3600 * 1000L) continue;
+                maior = Math.max(maior, uvs.optDouble(i, 0));
+            }
+            return maior;
+        } catch (Exception e) {
+            return 0;
+        }
     }
 
     private static boolean ehChuva(int c) {
