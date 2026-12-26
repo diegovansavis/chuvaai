@@ -121,7 +121,7 @@ public class ChuvaWidget extends AppWidgetProvider {
     }
 
     private static RemoteViews montar(Context context) {
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_chuva);
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_chuva_data);
         Intent abrir = new Intent(context, MainActivity.class);
         abrir.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         views.setOnClickPendingIntent(R.id.widget_raiz, PendingIntent.getActivity(
@@ -207,7 +207,7 @@ public class ChuvaWidget extends AppWidgetProvider {
     /** Views completas so com o cache: troca o layout na hora. */
     private static RemoteViews montarDoCache(Context context) {
         RemoteViews views = new RemoteViews(context.getPackageName(),
-                R.layout.widget_chuva);
+                R.layout.widget_chuva_data);
         Intent abrir = new Intent(context, MainActivity.class);
         abrir.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
         views.setOnClickPendingIntent(R.id.widget_raiz,

@@ -7,7 +7,7 @@
     android:maxResizeWidth="420dp"
     android:maxResizeHeight="260dp"
     android:updatePeriodMillis="1800000"
-    android:initialLayout="@layout/widget_chuva"
+    android:initialLayout="@layout/widget_chuva_data"
     android:previewImage="@mipmap/ic_launcher"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="home_screen"

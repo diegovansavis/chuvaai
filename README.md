@@ -5,7 +5,7 @@
 👉 **Usar agora:** https://chuvaai.diegovansaviscabal.workers.dev
 📱 **Baixar o aplicativo Android:** https://chuvaai.diegovansaviscabal.workers.dev/ChuvaAi.apk
 
-**Versão atual: 1.32** (26/12/2026) — widget mostra a data de hoje (dia e mês) entre a condição do céu e o bairro/cidade. Animação e relógio do widget sem mudança. Antes, a 1.31 trouxe atualização sem botão Depois.
+**Versão atual: 1.33** (26/12/2026) — data de hoje no widget aparecendo após atualizar (layout novo força o launcher a redesenhar). Animação e relógio do widget sem mudança. Antes, a 1.32 colocou a data no widget e a 1.31 trouxe atualização sem botão Depois.
 
 ## Para quem é
 

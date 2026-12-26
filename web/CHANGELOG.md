@@ -1,5 +1,8 @@
 # ChuvaAí — histórico
 
+## 1.33 — 26/12/2026
+- Correção: Diego atualizou para a 1.32 e a data não apareceu no widget — o launcher reaproveitava o layout antigo. Layout do widget renomeado para forçar o redesenho após atualizar; data em negrito. Animação e relógio sem mudança.
+
 ## 1.32 — 26/12/2026
 - Widget mostra a data de hoje (dia e mês) entre a condição do céu e o bairro/cidade. Animação e relógio sem mudança.
 
