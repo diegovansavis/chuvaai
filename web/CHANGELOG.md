@@ -1,5 +1,110 @@
 # ChuvaAí — histórico
 
+## 1.30 (26/12/2026)
+Compatibilidade Android 8+: tutorial curto e leve para celular
+antigo/fraco, dicas de notificações por marca (Samsung, Motorola,
+Xiaomi/POCO/Redmi e genérico). Animação e relógio do widget sem
+mudança, como Diego pediu.
+
+## 1.28 (25/12/2026)
+Bairro de volta no widget (relato de Diego 19h36: nao aparecia o
+bairro, so a cidade). Causa: depois de reinstalar, o lugar salvo
+voltou pra cidade padrao sem GPS, e o bairro so vinha do GPS manual;
+o widget mostrava so "Maringa". Correcao so no texto do local, sem
+tocar na animacao nem no relogio aprovados: ao abrir, se a
+localizacao ja esta liberada, GPS silencioso traz rua/bairro pro app
+e pro widget; e o widget busca o bairro das coordenadas guardadas
+quando o texto guardado nao tem bairro.
+
+## 1.27 (25/12/2026)
+Topo reorganizado do jeito que Diego gosta (pedido 18h46, video do
+app de clima que ele usava): cartao Agora em primeiro, temperatura
+grande com condicao, sensacao e minima/maxima do dia, e embaixo a
+faixa rolavel das proximas 24 horas com a curva/linha da
+temperatura subindo e descendo, desenhinho animado, hora e chance
+de chuva quando houver. Logo embaixo da barrinha vem os Proximos 7 dias (ordem exata que
+Diego definiu 18h48); depois o restante como estava: veredito,
+INMET, proximas 2 horas e radar, sem perder nada. Widget nao foi mexido
+(Diego declarou perfeito na 1.25).
+
+## 1.26 (25/12/2026)
+Desenhinhos animados nos cartoes de hora e dos 7 dias (pedido de
+Diego 18h35): solzinho girando/pulsando, nuvem cinza balancando,
+pingos caindo, raio piscando na tempestade e gotinha pingando ao
+lado da chance/mm. CSS na GPU, sem pesar a rolagem, respeita
+prefers-reduced-motion.
+
+## 1.25 (25/12/2026)
+Animacao do widget no ritmo mais rapido possivel (pedido de Diego
+18h31, depois de confirmar a 1.24 no POCO): ViewFlipper com 24
+quadros do ciclo completo a 60 ms (~16,7 fps, antes 8 quadros a
+300 ms), movimento continuo sem salto. TextClock nativo e widget
+atualizando junto com o app mantidos da 1.24.
+
+## 1.24 (25/12/2026)
+Correcao definitiva do widget parado (video de Diego 18h23:
+relogio travado e nuvem sem mexer). Causa: relogio e animacao
+dependiam so do servico em primeiro plano; quando o HyperOS o
+matava (ou ele nem subia de segundo plano), nada religava e a
+reserva nao desenhava o relogio. Agora o relogio e TextClock
+nativo no layout (conta pelo Android/launcher, mesmo com o
+processo morto), o servico se religa ao ser recriado/removido
+dos recentes, tela acesa/desbloqueio redesenha na hora e um
+alarme de saude confere de poucos em poucos segundos com a
+tela acesa, religando o servico e reconstruindo o widget.
+
+## 1.23 (25/12/2026)
+Nublado com nuvem cinza de verdade (relato de Diego: nuvem branca
+quase invisível no cartão branco do visual claro) — no app e no
+widget, e os outros estados conferidos no claro (tempestade e chuva
+em cinza-azulado, parcial com nuvem cinza clara, sol e lua como
+estavam). Adicionar widget corrigido de verdade: a checagem da 1.22
+rodava uma vez só, 1,2s depois do pedido, e se a tela do lançador
+(HyperOS) ficasse aberta mais que isso e a pessoa cancelasse, ela
+ficava parada na tela do app sem ser levada a posicionar. Agora o
+pedido fica vigiado (foco da janela + contagem de widgets): widget
+entrou, vai pra tela inicial pra posicionar; voltou sem adicionar
+ou o pedido foi engolido em silêncio, plano B visível na hora.
+Movimento da nuvenzinha mais perceptível a olho nu (deslize e
+balanço maiores no widget e no app), sem lag nem rastro.
+
+## 1.22 (25/12/2026)
+Adicionar widget leva pra área de trabalho: fluxo oficial de fixar
+(requestPinAppWidget) mostrando a tela inicial pra posicionar onde
+quiser; se o lançador engolir o pedido em silêncio (relato de Diego
+no POCO/HyperOS: clicava e ficava parado na tela do app), em 1,2s
+cai no plano B visível — vai pra tela inicial com a instrução curta
+(segurar espaço vazio → Widgets → ChuvaAí). Vale pras marcas com
+fallback gracioso; nunca parado sem acontecer nada.
+
+## 1.21 (25/12/2026)
+Correção do rastro no widget (vídeo de Diego às 18h12: segundos do
+relógio sobrepostos/fantasma e sol com lag). Causa: redesenho
+parcial sobre fundo transparente não limpava o quadro anterior no
+launcher do HyperOS. Agora a virada de cada segundo faz reconstrução
+completa de todos os widgets com o cache (limpa dígito e desenhinho),
+e entre segundos o parcial é só do desenhinho, a 10 quadros por
+segundo com quadros pré-desenhados. Relógio fora do parcial.
+
+## 1.20 (25/12/2026)
+Widget atualiza junto com o aplicativo: ao atualizar o app
+(MY_PACKAGE_REPLACED), reiniciar o aparelho, mudar o tamanho do
+widget ou abrir/voltar ao app, todos os widgets são reconstruídos
+por completo na hora (layout novo com o último conteúdo guardado,
+depois a rede refresca os números) — sem remover e readicionar,
+como Diego precisou fazer. Animação sem lag: quadros pré-desenhados
+e reaproveitados, bitmap menor, relógio só 1x por segundo e ritmo
+de 10 quadros por segundo com movimento contínuo (sol girando e
+pulsando, nuvem balançando, pingos em cascata com alfa, raio
+piscando suave), só com a tela acesa. No app, nuvenzinha fofa
+caprichada em SVG com animação CSS na GPU. Arte própria, sem copiar
+o aplicativo do vídeo nem baixar GIF sem licença.
+
+## 1.19 (25/12/2026)
+Visual claro e clean (céu azul suave, cartões brancos, modo escuro
+opcional), nuvenzinha fofa animada, widget com textos curtos sem
+cortar e animação/relógio de pé mesmo com o alerta desligado.
+
 ## 1.18 (25/12/2026)
 Pacote final da versão que Diego considerou 100% funcional. Novo
 aviso de sol forte pelo índice UV do Open-Meteo: quando o UV do dia

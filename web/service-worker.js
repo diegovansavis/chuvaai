@@ -1,6 +1,6 @@
 /* Network-first: previsão sempre fresca; cache só para abrir offline.
    Nunca intercepta .apk nem version.json (download/atualização). */
-const CACHE = 'chuvaai-v16';
+const CACHE = 'chuvaai-v23';
 self.addEventListener('install', e => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(
   caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))

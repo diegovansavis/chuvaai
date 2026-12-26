@@ -5,6 +5,8 @@
 👉 **Usar agora:** https://chuvaai.diegovansaviscabal.workers.dev
 📱 **Baixar o aplicativo Android:** https://chuvaai.diegovansaviscabal.workers.dev/ChuvaAi.apk
 
+**Versão atual: 1.30** (26/12/2026) — compatibilidade Android 8+, tutorial curto e leve para celular antigo/fraco e dicas por marca. Widget sem mudança.
+
 ## Para quem é
 
 Para qualquer pessoa que precisa saber se vai chover de verdade: quem trabalha na rua, quem vai sair de casa, quem tem roupa no varal, quem vai pedalar, entregar, passear ou viajar. Nasceu em Maringá, PR, mas funciona em qualquer cidade.

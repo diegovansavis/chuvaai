@@ -197,6 +197,89 @@ function analisarSol(d) {
     '. Passa protetor e procura sombra.';
 }
 
+/* ---------- Tema: claro e clean e o padrao; escuro opcional ---------- */
+function aplicarTema() {
+  const escuro = localStorage.getItem('chuvaai-tema') === 'escuro';
+  document.body.classList.toggle('escuro', escuro);
+  const t = $('toggleTemaEscuro'); if (t) t.checked = escuro;
+}
+$('toggleTemaEscuro').addEventListener('change', () => {
+  localStorage.setItem('chuvaai-tema', $('toggleTemaEscuro').checked ? 'escuro' : 'claro');
+  aplicarTema();
+});
+aplicarTema();
+
+/* Nuvenzinha fofa animada em SVG (desenho nosso): nuvem branca
+   balancando, pingos caindo e raio amarelo piscando. */
+function svgTempo(cod, dia) {
+  /* Desenho nosso, caprichado: nuvem branca fofa com sombra suave,
+     pingos em cascata, raio amarelo e solzinho com raios girando.
+     Animacao CSS na GPU (transform/opacity), fluida de verdade. */
+  const nuvem = (cor) => '<g class="svg-nuvem">'
+    + '<g fill="rgba(38,65,82,.28)" transform="translate(0,3)">'
+    + '<circle cx="30" cy="35" r="13"/><circle cx="47" cy="27" r="17"/>'
+    + '<circle cx="63" cy="35" r="13"/><rect x="23" y="33" width="48" height="14" rx="7"/></g>'
+    + '<g fill="' + cor + '">'
+    + '<circle cx="30" cy="34" r="13"/><circle cx="47" cy="26" r="17"/>'
+    + '<circle cx="63" cy="34" r="13"/><rect x="23" y="32" width="48" height="14" rx="7"/></g>'
+    + '<circle cx="41" cy="21" r="9" fill="rgba(255,255,255,.55)"/></g>';
+  const pingos = '<g stroke="#29b6f6" stroke-width="3.6" stroke-linecap="round">'
+    + [27, 37, 47, 57, 67].map((x, i) =>
+        '<line class="svg-pingo p' + (i + 1) + '" x1="' + x + '" y1="50" x2="'
+        + (x - 2.5) + '" y2="58"/>').join('') + '</g>';
+  const raio = '<polygon class="svg-raio" fill="#ffd600" stroke="#f59e0b" stroke-width="1.2" '
+    + 'stroke-linejoin="round" points="51,43 39,61 47,61 41,74 60,54 51,54 58,43"/>';
+  const raiosSol = [0,45,90,135,180,225,270,315].map(a => {
+      const r = a * Math.PI / 180;
+      return '<line x1="' + (47 + Math.cos(r) * 21).toFixed(1) + '" y1="'
+        + (36 + Math.sin(r) * 21).toFixed(1) + '" x2="'
+        + (47 + Math.cos(r) * 30).toFixed(1) + '" y2="'
+        + (36 + Math.sin(r) * 30).toFixed(1) + '"/>';
+    }).join('');
+  const sol = '<circle class="svg-halo" cx="47" cy="36" r="27" fill="rgba(255,196,0,.22)"/>'
+    + '<g class="svg-sol" stroke="#ffb300" stroke-width="4.4" stroke-linecap="round">'
+    + raiosSol + '</g>'
+    + '<circle class="svg-sol-centro" cx="47" cy="36" r="16.5" fill="#ffc400"/>'
+    + '<circle cx="41" cy="30" r="9" fill="#ffd54f"/>'
+    + '<circle cx="38" cy="27" r="4.5" fill="#ffecb3"/>';
+  const solPequeno = '<g class="svg-sol" stroke="#ffb300" stroke-width="3.6" stroke-linecap="round">'
+    + [0,60,120,180,240,300].map(a => {
+        const r = a * Math.PI / 180;
+        return '<line x1="' + (28 + Math.cos(r) * 14).toFixed(1) + '" y1="'
+          + (22 + Math.sin(r) * 14).toFixed(1) + '" x2="'
+          + (28 + Math.cos(r) * 19).toFixed(1) + '" y2="'
+          + (22 + Math.sin(r) * 19).toFixed(1) + '"/>';
+      }).join('') + '</g><circle cx="28" cy="22" r="11" fill="#ffc400"/>'
+    + '<circle cx="24" cy="18" r="5.5" fill="#ffd54f"/>';
+  const lua = '<g class="svg-lua"><path d="M58 10a25 25 0 1 0 15 36A28 28 0 0 1 58 10z" fill="#ffe082"/></g>'
+    + '<circle class="svg-estrela" cx="76" cy="15" r="3" fill="#f9a825"/>'
+    + '<circle class="svg-estrela p2" cx="85" cy="31" r="2.4" fill="#f9a825"/>'
+    + '<circle class="svg-estrela p3" cx="70" cy="42" r="2" fill="#f9a825"/>';
+  let cena;
+  if (ehTempestade(cod)) cena = nuvem('#607d8b') + pingos + raio;
+  else if (ehChuva(cod)) cena = nuvem('#78909c') + pingos;
+  else if (cod === 3 || cod === 45 || cod === 48)
+    cena = '<g transform="translate(6,-4) scale(.92)">' + nuvem('#546e7a') + '</g>' + nuvem('#78909c');
+  else if (cod >= 71 && cod <= 77) cena = nuvem('#78909c') + [27,47,67].map((x,i)=>'<circle class="svg-estrela p'+(i+1)+'" cx="'+x+'" cy="60" r="3" fill="#4fc3f7"/>').join('');
+  else if (cod >= 1 && cod <= 2) cena = (dia ? solPequeno : lua) + nuvem('#78909c');
+  else cena = dia ? sol : lua;
+  return '<svg viewBox="0 0 94 78" aria-hidden="true">' + cena + '</svg>';
+}
+
+/* Desenhinho animado pequeno pros cartoes de hora e dos dias
+   (pedido de Diego 25/12/2026 18h35): mesmo desenho do cartao
+   Agora, em miniatura — solzinho girando, nuvem balancando,
+   pingos caindo e raio piscando. */
+function iconeAnimado(cod, dia) {
+  return '<span class="icone-anim">' + svgTempo(cod, dia) + '</span>';
+}
+/* Gotinha pingando ao lado da chance/mm. */
+function gotinha() {
+  return '<svg class="gotinha" viewBox="0 0 24 24" aria-hidden="true">'
+    + '<path d="M12 2.5C12 2.5 5.5 10 5.5 14.5a6.5 6.5 0 0 0 13 0C18.5 10 12 2.5 12 2.5z" fill="#29b6f6"/>'
+    + '<ellipse cx="9.5" cy="14.5" rx="1.8" ry="2.6" fill="rgba(255,255,255,.65)"/></svg>';
+}
+
 /* ---------- Render ---------- */
 function renderizar(d, deCache) {
   dados = d;
@@ -215,11 +298,12 @@ function renderizar(d, deCache) {
   const anim = $('animAgora');
   if (anim) {
     const cod = c.weather_code, dia = c.is_day !== 0;
-    anim.textContent = !dia && cod <= 2 ? '🌙' : iconeCodigo(cod);
-    anim.className = 'anim-tempo ' + (ehTempestade(cod) ? 'anim-raio'
-      : ehChuva(cod) ? 'anim-chuva' : cod === 0 && dia ? 'anim-sol' : 'anim-nuvem');
+    anim.innerHTML = svgTempo(cod, dia);
+    anim.className = 'anim-tempo';
   }
   $('sensacao').textContent = fmt(c.apparent_temperature) + '°';
+  if (d.daily && d.daily.temperature_2m_min && d.daily.temperature_2m_max)
+    $('minMaxHoje').textContent = fmt(d.daily.temperature_2m_min[0]) + '° / ' + fmt(d.daily.temperature_2m_max[0]) + '°';
   $('umidade').textContent = fmt(c.relative_humidity_2m) + '%';
   $('vento').textContent = fmt(c.wind_speed_10m) + ' km/h';
   $('rajadas').textContent = fmt(c.wind_gusts_10m) + ' km/h';
@@ -232,28 +316,56 @@ function renderizar(d, deCache) {
     '<div class="barra-wrap"><div class="barra" style="height:' + Math.max(4, b.mm / maxMm * 100) + '%"></div></div>' +
     '<div class="chance">' + fmt(b.chance) + '%</div>' +
     '<div class="hora">' + horaDe(b.t.toISOString()) + '</div></div>').join('');
-  // próximas 24h
+  // próximas 24h: faixa rolavel com a curva da temperatura
+  // (topo do app, pedido de Diego 25/12/2026 18h46)
   const agora = new Date(c.time);
-  const h = d.hourly; let horasHtml = '', cont = 0;
-  for (let i = 0; i < h.time.length && cont < 24; i++) {
+  const h = d.hourly; const pontos = [];
+  for (let i = 0; i < h.time.length && pontos.length < 24; i++) {
     if (new Date(h.time[i]) < new Date(agora.getTime() - 3600000)) continue;
-    cont++;
-    horasHtml += '<div class="hora-card"><div class="h">' + horaDe(h.time[i]) + '</div>' +
-      '<div class="icone">' + iconeCodigo(h.weather_code[i]) + '</div>' +
-      '<div class="t">' + fmt(h.temperature_2m[i]) + '°</div>' +
-      '<div class="c">💧 ' + fmt(h.precipitation_probability[i]) + '%</div>' +
-      '<div class="mm">' + fmt(h.precipitation[i], 1) + ' mm</div></div>';
+    pontos.push({ hora: horaDe(h.time[i]), horaNum: new Date(h.time[i]).getHours(),
+      temp: h.temperature_2m[i], cod: h.weather_code[i],
+      chance: h.precipitation_probability[i], mm: h.precipitation[i] });
   }
-  $('horas').innerHTML = horasHtml;
+  if (pontos.length) {
+    const COL = 74, ALT = 66, TOPO = 24;
+    const temps = pontos.map(p => p.temp);
+    let tMin = Math.min(...temps), tMax = Math.max(...temps);
+    if (tMax - tMin < 4) { tMax += 2; tMin -= 2; }
+    const xDe = i => i * COL + COL / 2;
+    const yDe = t => TOPO + (tMax - t) / (tMax - tMin) * ALT;
+    const largura = pontos.length * COL, alturaSvg = TOPO + ALT + 14;
+    const linha = pontos.map((p, i) => xDe(i).toFixed(1) + ',' + yDe(p.temp).toFixed(1)).join(' ');
+    const area = xDe(0).toFixed(1) + ',' + alturaSvg + ' ' + linha + ' ' +
+      xDe(pontos.length - 1).toFixed(1) + ',' + alturaSvg;
+    let html = '<div class="curva-inner" style="width:' + largura + 'px">' +
+      '<svg class="curva-svg" width="' + largura + '" height="' + alturaSvg + '" aria-hidden="true">' +
+      '<polygon class="curva-area" points="' + area + '"/>' +
+      '<polyline class="curva-linha" points="' + linha + '"/>' +
+      pontos.map((p, i) => '<circle class="curva-ponto" cx="' + xDe(i).toFixed(1) +
+        '" cy="' + yDe(p.temp).toFixed(1) + '" r="4"/>').join('') + '</svg>';
+    html += pontos.map((p, i) =>
+      '<span class="curva-temp" style="left:' + xDe(i) + 'px;top:' + Math.max(0, yDe(p.temp) - 24) + 'px">' +
+      fmt(p.temp) + '°</span>').join('');
+    html += '<div class="curva-colunas" style="padding-top:' + alturaSvg + 'px">' +
+      pontos.map(p => '<div class="curva-col">' +
+        '<div class="icone">' + iconeAnimado(p.cod, p.horaNum >= 6 && p.horaNum < 18) + '</div>' +
+        '<div class="h">' + p.hora + '</div>' +
+        ((p.chance || 0) >= 10 || (p.mm || 0) > 0
+          ? '<div class="c">' + gotinha() + ' ' + fmt(p.chance) + '%</div>' +
+            ((p.mm || 0) > 0 ? '<div class="mm">' + fmt(p.mm, 1) + ' mm</div>' : '')
+          : '<div class="c c-vazia">·</div>') +
+        '</div>').join('') + '</div></div>';
+    $('horas').innerHTML = html;
+  }
   // 7 dias
   const diasSemana = ['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
   $('dias').innerHTML = d.daily.time.map((dia, i) => {
     const dt = new Date(dia + 'T12:00:00');
     const nome = i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : diasSemana[dt.getDay()];
-    return '<div class="dia"><div class="nome">' + iconeCodigo(d.daily.weather_code[i]) + ' ' + nome +
+    return '<div class="dia"><div class="nome">' + iconeAnimado(d.daily.weather_code[i], true) + nome +
       '<small>' + textoCodigo(d.daily.weather_code[i]) + '</small></div>' +
       '<div class="temps">' + fmt(d.daily.temperature_2m_max[i]) + '° <small>/ ' + fmt(d.daily.temperature_2m_min[i]) + '°</small></div>' +
-      '<div class="chuva-dia">💧 ' + fmt(d.daily.precipitation_probability_max[i]) + '%<br>' +
+      '<div class="chuva-dia">' + gotinha() + ' ' + fmt(d.daily.precipitation_probability_max[i]) + '%<br>' +
       fmt(d.daily.precipitation_sum[i], 1) + ' mm</div></div>';
   }).join('');
   const off = $('avisoOffline');
@@ -406,6 +518,7 @@ async function iniciarRadar() {
 /* ---------- Cidade / GPS ---------- */
 function trocarLugar(novo) {
   lugar = novo; salvar('chuvaai-lugar', lugar);
+  pintarBannerBairro();
   $('resultadosCidade').innerHTML = '';
   if (NATIVE && alertaLigado()) window.ChuvaNative.setAlertPlace(lugar.lat, lugar.lon, lugar.nome);
   if (NATIVE && window.ChuvaNative.setWidgetPlace) window.ChuvaNative.setWidgetPlace(lugar.lat, lugar.lon, lugar.nome);
@@ -431,7 +544,34 @@ async function enderecoExato(lat, lon) {
   try { localStorage.setItem(chave, JSON.stringify(resultado)); } catch (e) {}
   return resultado;
 }
+function temBairro() { return lugar.nome.includes('—'); }
+function pintarBannerBairro() {
+  const cartao = $('cartaoBairro'); if (!cartao) return;
+  cartao.hidden = !(NATIVE && !temBairro()
+    && !localStorage.getItem('chuvaai-bairro-dispensado'));
+}
+/* Ponte nativa 1.29: o Android pega a localização e entrega aqui.
+   A WebView não reflete a permissão do app em navigator.permissions,
+   por isso o GPS silencioso da 1.28 nunca disparava no POCO. */
+window.__chuvaLocalizacao = async (lat, lon) => {
+  $('btnGps').textContent = 'Usar minha localização';
+  let nome = 'Minha localização';
+  try { nome = (await enderecoExato(lat, lon)).rotulo; } catch (e) {}
+  trocarLugar({ nome, lat, lon, gps: true });
+};
+window.__chuvaLocalizacaoErro = motivo => {
+  $('btnGps').textContent = 'Usar minha localização';
+  if (motivo === 'negada' || motivo === 'sem-permissao') {
+    localStorage.removeItem('chuvaai-bairro-dispensado');
+    pintarBannerBairro();
+  }
+};
 function usarGps(silencioso) {
+  if (NATIVE && window.ChuvaNative.requestLocation) {
+    if (!silencioso) $('btnGps').textContent = '📍 Localizando…';
+    window.ChuvaNative.requestLocation(!!silencioso);
+    return;
+  }
   if (!navigator.geolocation) {
     if (!silencioso) alert('Este aparelho não liberou localização. Busca a cidade pelo nome.');
     return;
@@ -449,6 +589,10 @@ function usarGps(silencioso) {
   }, { timeout: 12000, maximumAge: 120000 });
 }
 $('btnGps').addEventListener('click', () => usarGps(false));
+$('btnBairro').addEventListener('click', () => usarGps(false));
+$('btnBairroFechar').addEventListener('click', () => {
+  localStorage.setItem('chuvaai-bairro-dispensado', '1'); pintarBannerBairro();
+});
 async function buscarCidade() {
   const q = $('inputCidade').value.trim();
   if (q.length < 2) return;
@@ -542,6 +686,9 @@ function marcaAparelho() {
 const DICAS_MARCA = {
   notificacoes: {
     samsung: 'No Samsung, se as categorias não aparecerem: Configurações → Notificações → Configurações avançadas → ligue "Gerenciar categorias de notificação de cada app".',
+    motorola: 'No Motorola: Configurações → Apps → ChuvaAí → Notificações → ligue "Mostrar notificações".',
+    xiaomi: 'No Xiaomi/POCO/Redmi: Configurações → Apps → ChuvaAí → Notificações → ligue "Mostrar notificações".',
+    generico: 'Se precisar: Configurações → Apps → ChuvaAí → Notificações → ligue as notificações.',
   },
   bateria: {
     samsung: 'No Samsung: se o diálogo não abrir, Configurações → Aplicativos → ChuvaAí → Bateria → "Sem restrições". Se o alerta atrasar, tire o ChuvaAí de "Aplicativos em suspensão" em Configurações → Assistência do aparelho e bateria → Bateria → Limites de uso em segundo plano.',
@@ -580,7 +727,7 @@ function passoFeito(chave) {
 }
 const PASSOS = [
   { titulo: '🌦️ ChuvaAí', sempre: true,
-    texto: 'Olá! Sou seu vigia do céu: digo direto se vai chover, que horas e se é pra levar guarda-chuva. Rapidinho, vamos ligar o que precisa pra funcionar direito.',
+    texto: 'Olá! Digo direto se vai chover e se é pra levar guarda-chuva. Vamos ligar rapidinho o que o seu Android pede.',
     acao: 'Vamos começar',
     fazer: () => { if (passoTutorial < PASSOS.length - 1) { passoTutorial++; pintarPasso(); } } },
   { chave: 'notificacoes', titulo: '🔔 Permitir notificações',
@@ -858,7 +1005,14 @@ try {
     renderizar(cacheInicial.dados, true);
   }
 } catch (e) {}
-if (lugar.gps) usarGps(true);
+/* Bairro de volta (1.29): se a localização já está liberada no
+   Android, busca em silêncio pela ponte nativa; se falta permissão,
+   mostra o cartão com botão grande, sem loop de diálogo. */
+pintarBannerBairro();
+if (NATIVE && window.ChuvaNative.locationState) {
+  if (window.ChuvaNative.locationState() === 'granted' && (lugar.gps || !temBairro()))
+    usarGps(true);
+} else if (lugar.gps) usarGps(true);
 buscarPrevisao(); buscarInmet(); iniciarRadar();
 setInterval(() => { if (!document.hidden) { buscarPrevisao(); buscarInmet(); } }, 10 * 60000);
 if (!localStorage.getItem('chuvaai-tutorial-guiado-v1')) mostrarTutorial();
