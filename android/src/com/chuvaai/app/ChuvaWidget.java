@@ -73,6 +73,12 @@ public class ChuvaWidget extends AppWidgetProvider {
                 .format(new Date());
     }
 
+    /** Data de hoje: dia e mês abreviado, ex. "26 dez". */
+    public static String dataAgora() {
+        return new SimpleDateFormat("dd MMM", new Locale("pt", "BR"))
+                .format(new Date());
+    }
+
     private static RemoteViews montar(Context context) {
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.widget_chuva);
         Intent abrir = new Intent(context, MainActivity.class);
@@ -111,6 +117,7 @@ public class ChuvaWidget extends AppWidgetProvider {
             views.setTextViewText(R.id.widget_temp,
                     Math.round(atual.optDouble("temperature_2m", 0)) + "°");
             views.setTextViewText(R.id.widget_condicao, icone(codigo) + " " + texto(codigo));
+            views.setTextViewText(R.id.widget_data, dataAgora());
             views.setTextViewText(R.id.widget_veredito, veredito(d, atual));
             String hora = new SimpleDateFormat("HH:mm", Locale.forLanguageTag("pt-BR"))
                     .format(new Date());

@@ -52,6 +52,19 @@
                 android:maxLines="1"
                 android:ellipsize="end" />
             <TextView
+                android:id="@+id/widget_data"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="26 dez"
+                android:textColor="#E8F0F8"
+                android:shadowColor="#CC000000"
+                android:shadowDx="1"
+                android:shadowDy="2"
+                android:shadowRadius="5"
+                android:textSize="13sp"
+                android:maxLines="1"
+                android:ellipsize="end" />
+            <TextView
                 android:id="@+id/widget_local"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

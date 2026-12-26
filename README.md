@@ -5,7 +5,7 @@
 👉 **Usar agora:** https://chuvaai.diegovansaviscabal.workers.dev
 📱 **Baixar o aplicativo Android:** https://chuvaai.diegovansaviscabal.workers.dev/ChuvaAi.apk
 
-**Versão atual: 1.31** (26/12/2026) — atualização sem botão Depois, só libera depois de atualizar. Widget sem mudança. Antes, a 1.30 trouxe compatibilidade Android 8+, tutorial curto e leve e dicas por marca.
+**Versão atual: 1.32** (26/12/2026) — widget mostra a data de hoje (dia e mês) entre a condição do céu e o bairro/cidade. Atualização sem botão Depois. Antes, a 1.31 trouxe atualização sem Depois.
 
 ## Para quem é
 
