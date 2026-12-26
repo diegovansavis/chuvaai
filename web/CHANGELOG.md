@@ -1,5 +1,8 @@
 # ChuvaAí — histórico
 
+## 1.31 — 26/12/2026
+- Atualização sem Depois. Widget sem mudança.
+
 ## 1.30 (26/12/2026)
 Compatibilidade Android 8+: tutorial curto e leve para celular
 antigo/fraco, dicas de notificações por marca (Samsung, Motorola,

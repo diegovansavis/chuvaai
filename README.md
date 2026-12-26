@@ -5,7 +5,7 @@
 👉 **Usar agora:** https://chuvaai.diegovansaviscabal.workers.dev
 📱 **Baixar o aplicativo Android:** https://chuvaai.diegovansaviscabal.workers.dev/ChuvaAi.apk
 
-**Versão atual: 1.30** (26/12/2026) — compatibilidade Android 8+, tutorial curto e leve para celular antigo/fraco e dicas por marca. Widget sem mudança.
+**Versão atual: 1.31** (26/12/2026) — atualização sem botão Depois, só libera depois de atualizar. Widget sem mudança. Antes, a 1.30 trouxe compatibilidade Android 8+, tutorial curto e leve e dicas por marca.
 
 ## Para quem é
 
