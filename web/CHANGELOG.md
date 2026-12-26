@@ -1,7 +1,7 @@
 # ChuvaAí — histórico
 
 ## 1.32 — 26/12/2026
-- Widget mostra a data de hoje (dia e mês, ex. "26 dez") entre a condição do céu e o bairro/cidade. Animação e relógio do widget sem mudança.
+- Widget mostra a data de hoje (dia e mês) entre a condição do céu e o bairro/cidade. Animação e relógio sem mudança.
 
 ## 1.31 — 26/12/2026
 - Atualização sem Depois. Widget sem mudança.

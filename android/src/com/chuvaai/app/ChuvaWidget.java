@@ -35,11 +35,12 @@ public class ChuvaWidget extends AppWidgetProvider {
         Updater.checkBackground(context, false);
         // O vigia em primeiro plano é quem anima o widget rápido;
         // se o alerta está ligado, garante ele de pé.
-        try {
-            if (context.getSharedPreferences(Config.PREFS, Context.MODE_PRIVATE)
-                    .getBoolean("alerta_ligado", false)) RainWatchService.ligar(context);
-        } catch (Exception ignored) {}
+        // Widget na tela = animacao e relogio precisam do vigia de pe,
+        // mesmo com o alerta de chuva desligado. Sem isso o desenhinho
+        // e os segundos congelavam (relato de Diego, 25/12/2026).
+        try { RainWatchService.ligar(context); } catch (Exception ignored) {}
         AnimacaoWidget.agendar(context);
+        VigiaWidgetReceiver.agendar(context);
         final PendingResult resultado = goAsync();
         new Thread(() -> {
             try {
@@ -51,6 +52,17 @@ public class ChuvaWidget extends AppWidgetProvider {
         }).start();
     }
 
+    @Override public void onEnabled(Context context) {
+        atualizarTodos(context);
+    }
+
+    /** Mudou o tamanho do widget: reconstrucao completa na hora. */
+    @Override public void onAppWidgetOptionsChanged(Context context,
+            AppWidgetManager manager, int id, android.os.Bundle opcoes) {
+        super.onAppWidgetOptionsChanged(context, manager, id, opcoes);
+        atualizarTodos(context);
+    }
+
     @Override public void onDisabled(Context context) {
         AnimacaoWidget.cancelar(context);
     }
@@ -60,22 +72,51 @@ public class ChuvaWidget extends AppWidgetProvider {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         int[] ids = manager.getAppWidgetIds(new ComponentName(context, ChuvaWidget.class));
         if (ids.length == 0) return;
+        try { RainWatchService.ligar(context); } catch (Exception ignored) {}
         AnimacaoWidget.agendar(context);
+        VigiaWidgetReceiver.agendar(context);
+        // Reconstrucao completa imediata com o ultimo conteudo
+        // guardado: e isso que troca o layout velho pelo novo logo
+        // apos atualizar o app, sem esperar a rede e sem remover
+        // o widget da tela. Depois a rede refresca os numeros.
+        try {
+            RemoteViews imediatas = montarDoCache(context);
+            for (int id : ids) manager.updateAppWidget(id, imediatas);
+        } catch (Exception ignored) {}
         new Thread(() -> {
             RemoteViews views = montar(context);
             for (int id : ids) manager.updateAppWidget(id, views);
         }).start();
     }
 
+    /**
+     * Reconstrucao COMPLETA de todos os widgets com o cache, sem
+     * rede. E a limpeza do rastro: o redesenho parcial sobre fundo
+     * transparente deixava digito fantasma do relogio e rastro do
+     * desenhinho no launcher do HyperOS (video de Diego, 18h12).
+     * Chamado 1x por segundo pelo vigia, junto da virada do relogio.
+     */
+    public static void reconstruirTodos(Context context) {
+        try {
+            AppWidgetManager manager = AppWidgetManager.getInstance(context);
+            int[] ids = manager.getAppWidgetIds(
+                    new ComponentName(context, ChuvaWidget.class));
+            if (ids.length == 0) return;
+            RemoteViews views = montarDoCache(context);
+            for (int id : ids) manager.updateAppWidget(id, views);
+        } catch (Exception ignored) {}
+    }
+
+    /** Data de hoje (dia e mês, ex. "26 dez") no espaço entre a
+     *  condição do céu e o bairro/cidade (pedido de Diego). */
+    public static String dataAgora() {
+        return new SimpleDateFormat("dd MMM", Locale.forLanguageTag("pt-BR"))
+                .format(new Date()).replace(".", "");
+    }
+
     /** Relógio do widget: HH:MM:SS em 24h, contando os segundos. */
     public static String relogioAgora() {
         return new SimpleDateFormat("HH:mm:ss", Locale.forLanguageTag("pt-BR"))
-                .format(new Date());
-    }
-
-    /** Data de hoje: dia e mês abreviado, ex. "26 dez". */
-    public static String dataAgora() {
-        return new SimpleDateFormat("dd MMM", new Locale("pt", "BR"))
                 .format(new Date());
     }
 
@@ -98,8 +139,29 @@ public class ChuvaWidget extends AppWidgetProvider {
         double lon = Double.longBitsToDouble(sp.getLong("widget_lon",
                 Double.doubleToLongBits(-51.93861)));
         String local = sp.getString("widget_local", "Maringá, PR");
-        views.setTextViewText(R.id.widget_local, local);
-        views.setTextViewText(R.id.widget_relogio, relogioAgora());
+        views.setTextViewText(R.id.widget_local, localCurto(local));
+        views.setTextViewText(R.id.widget_data, dataAgora());
+        // Sem bairro no texto guardado (ex.: reinstalou e o lugar
+        // voltou pra cidade padrao): busca o bairro das coordenadas
+        // guardadas e guarda, pra linha voltar "Bairro - Cidade".
+        if (!local.contains("\u2014") && !local.contains(" \u00b7 ")) {
+            /* Sem bairro e coordenadas padrao (reinstalou): se a
+               localizacao ja esta liberada, usa a ultima conhecida
+               do aparelho pra achar o bairro sem abrir o app. */
+            if (Math.abs(lat - -23.42528) < 0.0005
+                    && Math.abs(lon - -51.93861) < 0.0005) {
+                double[] ultima = ultimaLocalizacao(context);
+                if (ultima != null) { lat = ultima[0]; lon = ultima[1]; }
+            }
+            String comBairro = bairroDasCoordenadas(lat, lon);
+            if (comBairro != null) {
+                sp.edit().putString("widget_local", comBairro)
+                        .putLong("widget_lat", Double.doubleToLongBits(lat))
+                        .putLong("widget_lon", Double.doubleToLongBits(lon)).apply();
+                views.setTextViewText(R.id.widget_local, localCurto(comBairro));
+            }
+        }
+        aplicarCache(context, sp, views);
         try {
             String url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat
                     + "&longitude=" + lon
@@ -112,31 +174,94 @@ public class ChuvaWidget extends AppWidgetProvider {
             int codigo = atual.optInt("weather_code", 0);
             boolean dia = atual.optInt("is_day", 1) == 1;
             sp.edit().putInt("widget_codigo", codigo).putBoolean("widget_dia", dia).apply();
-            views.setImageViewBitmap(R.id.widget_anim,
-                    AnimacaoWidget.desenhar(codigo, dia, 0));
+            aplicarQuadros(views, codigo, dia);
             views.setTextViewText(R.id.widget_temp,
                     Math.round(atual.optDouble("temperature_2m", 0)) + "°");
-            views.setTextViewText(R.id.widget_condicao, icone(codigo) + " " + texto(codigo));
-            views.setTextViewText(R.id.widget_data, dataAgora());
+            views.setTextViewText(R.id.widget_condicao, texto(codigo, dia));
             views.setTextViewText(R.id.widget_veredito, veredito(d, atual));
             String hora = new SimpleDateFormat("HH:mm", Locale.forLanguageTag("pt-BR"))
                     .format(new Date());
             double uv = uvDeHoje(d, atual);
             boolean solForte = dia && uv >= 6
                     && atual.optDouble("precipitation", 0) <= 0 && !ehChuva(codigo) && codigo != 3;
-            views.setTextViewText(R.id.widget_hora, "Atualizado às " + hora
-                    + (solForte ? " · ☀️ UV " + Math.round(uv) + " — protetor!"
-                                : " · ChuvaAí"));
+            String linhaHora = hora
+                    + (solForte ? " · ☀️ UV " + Math.round(uv) + " protetor!"
+                                : " · ChuvaAí");
+            views.setTextViewText(R.id.widget_hora, linhaHora);
+            sp.edit()
+                    .putString("widget_cache_temp",
+                            Math.round(atual.optDouble("temperature_2m", 0)) + "°")
+                    .putString("widget_cache_condicao", texto(codigo, dia))
+                    .putString("widget_cache_veredito", veredito(d, atual))
+                    .putString("widget_cache_hora", linhaHora)
+                    .apply();
         } catch (Exception e) {
-            views.setTextViewText(R.id.widget_veredito, "Sem internet — toque para abrir");
+            if (sp.getString("widget_cache_veredito", null) == null) {
+                views.setTextViewText(R.id.widget_veredito,
+                        "Sem internet — toque para abrir");
+            }
         }
         return views;
+    }
+
+    /** Views completas so com o cache: troca o layout na hora. */
+    private static RemoteViews montarDoCache(Context context) {
+        RemoteViews views = new RemoteViews(context.getPackageName(),
+                R.layout.widget_chuva);
+        Intent abrir = new Intent(context, MainActivity.class);
+        abrir.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        views.setOnClickPendingIntent(R.id.widget_raiz,
+                PendingIntent.getActivity(context, 0, abrir,
+                        PendingIntent.FLAG_UPDATE_CURRENT
+                                | PendingIntent.FLAG_IMMUTABLE));
+        SharedPreferences sp = context.getSharedPreferences(
+                Config.PREFS, Context.MODE_PRIVATE);
+        boolean transparente = sp.getBoolean("widget_transparente", true);
+        views.setInt(R.id.widget_raiz, "setBackgroundResource",
+                transparente ? R.drawable.widget_fundo_transparente
+                        : R.drawable.widget_fundo);
+        views.setTextViewText(R.id.widget_local,
+                localCurto(sp.getString("widget_local", "Maringá, PR")));
+        views.setTextViewText(R.id.widget_data, dataAgora());
+        aplicarCache(context, sp, views);
+        return views;
+    }
+
+    private static void aplicarCache(Context context,
+            SharedPreferences sp, RemoteViews views) {
+        int codigo = sp.getInt("widget_codigo", 0);
+        boolean dia = sp.getBoolean("widget_dia", true);
+        aplicarQuadros(views, codigo, dia);
+        String temp = sp.getString("widget_cache_temp", null);
+        if (temp != null) views.setTextViewText(R.id.widget_temp, temp);
+        String cond = sp.getString("widget_cache_condicao", null);
+        if (cond != null) views.setTextViewText(R.id.widget_condicao, cond);
+        String ver = sp.getString("widget_cache_veredito", null);
+        if (ver != null) views.setTextViewText(R.id.widget_veredito, ver);
+        String hora = sp.getString("widget_cache_hora", null);
+        if (hora != null) views.setTextViewText(R.id.widget_hora, hora);
+    }
+
+    /** 24 quadros no ViewFlipper do launcher a 60 ms (~16,7 fps,
+     *  o mais rapido que o launcher sustenta sem travar; anima sem
+     *  o app e pausa com a tela apagada). Pedido de Diego 18h31. */
+    private static void aplicarQuadros(RemoteViews views, int codigo, boolean dia) {
+        int[] ids = {R.id.widget_frame0, R.id.widget_frame1, R.id.widget_frame2, R.id.widget_frame3,
+                R.id.widget_frame4, R.id.widget_frame5, R.id.widget_frame6, R.id.widget_frame7,
+                R.id.widget_frame8, R.id.widget_frame9, R.id.widget_frame10, R.id.widget_frame11,
+                R.id.widget_frame12, R.id.widget_frame13, R.id.widget_frame14, R.id.widget_frame15,
+                R.id.widget_frame16, R.id.widget_frame17, R.id.widget_frame18, R.id.widget_frame19,
+                R.id.widget_frame20, R.id.widget_frame21, R.id.widget_frame22, R.id.widget_frame23};
+        for (int i = 0; i < ids.length; i++) {
+            views.setImageViewBitmap(ids[i],
+                    AnimacaoWidget.desenhar(codigo, dia, i));
+        }
     }
 
     private static String veredito(JSONObject d, JSONObject atual) throws Exception {
         boolean chovendo = atual.optDouble("precipitation", 0) > 0
                 || ehChuva(atual.optInt("weather_code", 0));
-        if (chovendo) return "🌧️ Chovendo agora — guarda-chuva!";
+        if (chovendo) return "🌧️ Chovendo agora!";
         long agora = parseIso(atual.getString("time"));
         JSONObject m = d.getJSONObject("minutely_15");
         JSONArray tempos = m.getJSONArray("time");
@@ -152,13 +277,13 @@ public class ChuvaWidget extends AppWidgetProvider {
                     || (chance.optInt(i, 0) >= 60 && ehChuva(codigos.optInt(i, 0)))) {
                 String hora = tempos.getString(i).substring(11, 16);
                 return ehTempestade(codigos.optInt(i, 0))
-                        ? "⛈️ Tempestade às " + hora + " — atenção!"
-                        : "🌦️ Chuva às " + hora + " — levar guarda-chuva";
+                        ? "⛈️ Tempestade às " + hora + "!"
+                        : "🌦️ Chuva às " + hora;
             }
         }
         return chanceMax >= 30
-                ? "🌤️ Talvez chova (" + chanceMax + "%) — guarda-chuva na bolsa"
-                : "☀️ Sem chuva nas próximas horas";
+                ? "🌤️ Talvez chova (" + chanceMax + "%)"
+                : "☀️ Sem chuva por enquanto";
     }
 
     /** Maior UV de hoje daqui pra frente (ou o da hora atual). */
@@ -191,24 +316,86 @@ public class ChuvaWidget extends AppWidgetProvider {
 
     private static boolean ehTempestade(int c) { return c == 95 || c == 96 || c == 99; }
 
-    private static String icone(int c) {
-        if (c == 0) return "☀️"; if (c <= 2) return "🌤️"; if (c == 3) return "☁️";
-        if (c == 45 || c == 48) return "🌫️";
-        if (c >= 51 && c <= 57) return "🌦️";
-        if (c >= 61 && c <= 67) return "🌧️";
-        if (c >= 80 && c <= 82) return "🌦️";
-        if (c >= 95) return "⛈️";
-        return "🌡️";
-    }
-
-    private static String texto(int c) {
-        if (c == 0) return "Céu limpo"; if (c <= 2) return "Parcialmente nublado";
-        if (c == 3) return "Nublado"; if (c == 45 || c == 48) return "Neblina";
+    /** Condicao curta, pra caber sem cortar no widget. */
+    private static String texto(int c, boolean dia) {
+        if (c == 0) return dia ? "Céu limpo" : "Noite limpa";
+        if (c == 1) return "Quase limpo";
+        if (c == 2) return dia ? "Sol e nuvens" : "Lua e nuvens";
+        if (c == 3) return "Nublado";
+        if (c == 45 || c == 48) return "Neblina";
         if (c >= 51 && c <= 57) return "Garoa";
         if (c >= 61 && c <= 67) return "Chuva";
-        if (c >= 80 && c <= 82) return "Pancadas de chuva";
+        if (c >= 80 && c <= 82) return "Pancadas";
         if (c >= 95) return "Tempestade";
         return "Tempo variável";
+    }
+
+    /** So bairro e cidade no widget; rua longa espremia tudo. */
+    static String localCurto(String local) {
+        if (local == null || local.trim().isEmpty()) return "Minha localização";
+        String[] partes = local.split("\\s*[\u2014\u2013-]\\s*");
+        String ultimo = partes[partes.length - 1].replaceAll(",\\s*[A-Z]{2}$", "").trim();
+        if (partes.length >= 2) {
+            String bairro = partes[partes.length - 2].trim();
+            if (!bairro.isEmpty() && bairro.length() <= 30) return bairro + " \u00b7 " + ultimo;
+            return ultimo;
+        }
+        return local.replaceAll(",\\s*[A-Z]{2}$", "").trim();
+    }
+
+
+    /** Bairro/cidade das coordenadas via Nominatim; null se nao achar
+     *  ou se forem as coordenadas padrao do centro de Maringa. */
+    private static String bairroDasCoordenadas(double lat, double lon) {
+        if (Math.abs(lat - -23.42528) < 0.0005
+                && Math.abs(lon - -51.93861) < 0.0005) return null;
+        try {
+            String url = "https://nominatim.openstreetmap.org/reverse?lat=" + lat
+                    + "&lon=" + lon + "&format=jsonv2&zoom=18&addressdetails=1";
+            JSONObject a = new JSONObject(baixar(url)).optJSONObject("address");
+            if (a == null) return null;
+            String bairro = a.optString("suburb",
+                    a.optString("neighbourhood", a.optString("quarter", "")));
+            String cidade = a.optString("city",
+                    a.optString("town", a.optString("village",
+                            a.optString("municipality", ""))));
+            if (bairro.isEmpty() || cidade.isEmpty()) return null;
+            return bairro + " \u2014 " + cidade;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+
+    /** Ultima localizacao conhecida, se a permissao estiver liberada. */
+    private static double[] ultimaLocalizacao(Context context) {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 23
+                    && context.checkSelfPermission(
+                            android.Manifest.permission.ACCESS_FINE_LOCATION)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED
+                    && context.checkSelfPermission(
+                            android.Manifest.permission.ACCESS_COARSE_LOCATION)
+                            != android.content.pm.PackageManager.PERMISSION_GRANTED)
+                return null;
+            android.location.LocationManager lm =
+                    (android.location.LocationManager) context.getSystemService(
+                            Context.LOCATION_SERVICE);
+            if (lm == null) return null;
+            android.location.Location melhor = null;
+            String[] provs = {android.location.LocationManager.GPS_PROVIDER,
+                    android.location.LocationManager.NETWORK_PROVIDER,
+                    android.location.LocationManager.PASSIVE_PROVIDER};
+            for (String prov : provs) {
+                try {
+                    android.location.Location l = lm.getLastKnownLocation(prov);
+                    if (l != null && (melhor == null || l.getTime() > melhor.getTime()))
+                        melhor = l;
+                } catch (Exception ignored) {}
+            }
+            if (melhor == null) return null;
+            return new double[]{melhor.getLatitude(), melhor.getLongitude()};
+        } catch (Exception e) { return null; }
     }
 
     private static long parseIso(String iso) throws Exception {
