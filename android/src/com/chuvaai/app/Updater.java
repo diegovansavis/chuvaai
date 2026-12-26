@@ -161,11 +161,11 @@ public final class Updater {
                                     + (avisosOff ? "\n\n⚠️ As notificações do ChuvaAí estão desligadas, "
                                             + "por isso o aviso de versão nova não aparece. "
                                             + "Toque em Permitir avisos pra ligar." : ""))
-                            .setPositiveButton("Atualizar", (d, w) -> {
+                            .setCancelable(false)
+                            .setPositiveButton("Atualizar agora", (d, w) -> {
                                 ocultarParaAtualizar(activity);
                                 downloadAndInstall(activity, apkUrl);
-                            })
-                            .setNegativeButton("Depois", null);
+                            });
                     if (avisosOff) dlg.setNeutralButton("Permitir avisos", (d, w) -> {
                         try {
                             Intent i = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
